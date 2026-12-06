@@ -48,7 +48,7 @@ php admin/tool/phpunit/cli/init.php --disable-composer
 vendor/bin/phpunit --testsuite local_dokimos_testsuite
 ```
 
-Moodle requires the `en_AU.UTF-8` locale for its test environment. Install/generate it using the operating system's supported locale tooling. The supplied backend workflow runs this same suite against PHP 8.2 and 8.3 with PostgreSQL services.
+Moodle requires the `en_AU.UTF-8` locale for its test environment. Install/generate it using the operating system's supported locale tooling. The supplied backend workflow runs this same suite against PHP 8.2 and 8.3 with PostgreSQL services. Its separate deployment job builds the Compose image, installs a fresh ephemeral Moodle database, starts web/cron and requests the health endpoint; that GitHub-hosted job was authored but not run in this workspace.
 
 To validate PHP syntax independently:
 

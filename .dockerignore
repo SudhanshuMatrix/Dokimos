@@ -1,2 +1,17 @@
 node_modules
 Dockerfile
+.git
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pem
+platforms
+plugins
+www
+coverage
+artifacts
+.moodle-test
+backend-test-results.xml

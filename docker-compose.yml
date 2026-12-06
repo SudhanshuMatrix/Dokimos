@@ -1,0 +1,86 @@
+name: dokimos
+
+x-moodle-environment: &moodle-environment
+  DB_HOST: db
+  POSTGRES_DB: ${POSTGRES_DB:-dokimos}
+  POSTGRES_USER: ${POSTGRES_USER:-dokimos}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}
+  DOKIMOS_WWWROOT: ${DOKIMOS_WWWROOT:?Set the public Moodle URL in .env}
+  DOKIMOS_ALLOW_HTTP: ${DOKIMOS_ALLOW_HTTP:-0}
+  DOKIMOS_REVERSE_PROXY: ${DOKIMOS_REVERSE_PROXY:-0}
+  DOKIMOS_SSL_PROXY: ${DOKIMOS_SSL_PROXY:-0}
+
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dokimos}
+      POSTGRES_USER: ${POSTGRES_USER:-dokimos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  moodle:
+    image: dokimos-moodle:local
+    build:
+      context: .
+      dockerfile: backend/docker/Dockerfile
+      args:
+        MOODLE_REF: ${MOODLE_REF:-9bf85a81cca25af2547355ad8950c40118567833}
+    restart: unless-stopped
+    environment: *moodle-environment
+    volumes:
+      - moodle_data:/var/www/moodledata
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    ports:
+      - "${DOKIMOS_BIND_ADDRESS:-127.0.0.1}:${DOKIMOS_PORT:-8080}:8080"
+    volumes:
+      - ./backend/docker/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - moodle
+
+  cron:
+    image: dokimos-moodle:local
+    restart: unless-stopped
+    environment: *moodle-environment
+    command: [cron]
+    volumes:
+      - moodle_data:/var/www/moodledata
+    depends_on:
+      moodle:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  setup:
+    image: dokimos-moodle:local
+    profiles: [setup]
+    environment:
+      <<: *moodle-environment
+      DOKIMOS_ADMIN_USER: ${DOKIMOS_ADMIN_USER:-admin}
+      DOKIMOS_ADMIN_PASSWORD: ${DOKIMOS_ADMIN_PASSWORD:-}
+      DOKIMOS_ADMIN_EMAIL: ${DOKIMOS_ADMIN_EMAIL:-}
+    command: [setup]
+    volumes:
+      - moodle_data:/var/www/moodledata
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+volumes:
+  postgres_data:
+  moodle_data:

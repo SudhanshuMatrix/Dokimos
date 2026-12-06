@@ -1,0 +1,110 @@
+name: Moodle backend tests
+
+on:
+  pull_request:
+    paths: ['backend/**', 'docker-compose.yml', '.dockerignore', '.env.example', '.github/workflows/backend-test.yml']
+  push:
+    branches: [main, master]
+    paths: ['backend/**', 'docker-compose.yml', '.dockerignore', '.env.example', '.github/workflows/backend-test.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deployment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
+      DOKIMOS_WWWROOT: http://localhost:8080
+      DOKIMOS_ALLOW_HTTP: '1'
+      DOKIMOS_ADMIN_USER: ciadmin
+      DOKIMOS_ADMIN_PASSWORD: Ci-${{ github.run_id }}-${{ github.run_attempt }}-Aa!
+      DOKIMOS_ADMIN_EMAIL: ci@example.invalid
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the Moodle deployment image
+        run: docker compose build moodle
+      - name: Install into an ephemeral PostgreSQL database
+        run: |
+          docker compose up -d db
+          docker compose run --rm setup
+      - name: Verify the running deployment health endpoint
+        run: |
+          docker compose up -d --wait --wait-timeout 180 moodle web cron
+          curl --fail --show-error http://localhost:8080/local/dokimos/health.php
+      - name: Remove this job's ephemeral deployment
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+  moodle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3']
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_DB: dokimos_test
+          POSTGRES_USER: dokimos_test
+          # Ephemeral CI-only credential derived from this run, never used by deployment.
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U dokimos_test -d dokimos_test"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      DOKIMOS_TEST_DB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up supported PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pgsql, pdo_pgsql, intl, mbstring, xml, curl, zip, gd, soap, sodium
+          ini-values: max_input_vars=5000, memory_limit=512M
+          coverage: none
+      - name: Check plugin PHP syntax
+        run: find backend -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Fetch the inspected Moodle 4.5 LTS source
+        uses: actions/checkout@v4
+        with:
+          repository: moodle/moodle
+          ref: 9bf85a81cca25af2547355ad8950c40118567833
+          path: .moodle-test
+          persist-credentials: false
+      - name: Cache Composer downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer/files
+          key: moodle-composer-${{ runner.os }}-${{ matrix.php }}-${{ hashFiles('.moodle-test/composer.lock') }}
+      - name: Install test dependencies from Moodle lockfile
+        working-directory: .moodle-test
+        run: composer install --no-interaction --prefer-dist
+      - name: Configure the isolated test site
+        run: |
+          sudo locale-gen en_AU.UTF-8
+          cp -a backend/moodle/local/dokimos .moodle-test/local/dokimos
+          cp -a backend/moodle/mod/quiz/accessrule/dokimos .moodle-test/mod/quiz/accessrule/dokimos
+          cp backend/tests/config.php .moodle-test/config.php
+          mkdir -p /tmp/dokimos-moodledata /tmp/dokimos-phpunitdata
+      - name: Install real Moodle schema and plugin services
+        working-directory: .moodle-test
+        run: php admin/tool/phpunit/cli/init.php --disable-composer
+      - name: Run Dokimos integration and privacy tests
+        working-directory: .moodle-test
+        run: vendor/bin/phpunit --testsuite local_dokimos_testsuite --log-junit ../backend-test-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Dokimos-backend-tests-php-${{ matrix.php }}
+          path: backend-test-results.xml
+          if-no-files-found: ignore
