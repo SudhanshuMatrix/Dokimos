@@ -15,7 +15,7 @@
     "confirmdeletesite": "Are you sure you want to remove the account on {{sitename}}?",
     "connect": "Connect!",
     "connecttomoodle": "Connect to your institution",
-    "connecttomoodleapp": "You are trying to connect to a regular Moodle site. Please download the official Moodle app to access this site.",
+    "connecttomoodleapp": "This institution does not accept this application configuration. Contact your institution for its Dokimos examination address.",
     "connecttoworkplaceapp": "This is a Moodle Workplace site. To access it, you need the Moodle Workplace app.",
     "createaccount": "Create my new account",
     "credentialsdescription": "Please provide your username and password to log in.",

@@ -125,5 +125,5 @@
     "clearIABSessionWhenAutoLogin": "android",
     "collapsibleItemsExpanded": false,
     "checkUserAge": true,
-    "disabledFeatures": "CoreMainMenuDelegate_CoreHome,CoreMainMenuDelegate_CoreCourses,CoreMainMenuDelegate_AddonCalendar,CoreMainMenuDelegate_AddonMessages,CoreMainMenuDelegate_AddonNotifications,CoreMainMenuDelegate_AddonPrivateFiles,CoreMainMenuDelegate_AddonBlog,CoreMainMenuDelegate_CoreSiteHome,CoreMainMenuDelegate_CoreGrades"
+    "disabledFeatures": "CoreMainMenuDelegate_CoreHome,CoreMainMenuDelegate_CoreCourses,CoreMainMenuDelegate_AddonCalendar,CoreMainMenuDelegate_AddonMessages,CoreMainMenuDelegate_AddonNotifications,CoreMainMenuDelegate_AddonPrivateFiles,CoreMainMenuDelegate_AddonBlog,CoreMainMenuDelegate_CoreSiteHome,CoreMainMenuDelegate_CoreGrades,CoreMainMenuDelegate_CoreCoursesMyCourses,CoreMainMenuDelegate_CoreTag"
 }
