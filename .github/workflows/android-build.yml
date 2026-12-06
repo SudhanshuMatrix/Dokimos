@@ -67,7 +67,7 @@ jobs:
         run: |
           npm exec --offline -- tsc --noEmit -p tsconfig.app.json
           npm run test:ci
-          bash cordova-plugin-dokimos/tests/test-state.sh
+          npm test --prefix cordova-plugin-dokimos
           node --test scripts/dokimos/build-tools.test.mjs
       - name: Build the web application and native bridge
         run: |

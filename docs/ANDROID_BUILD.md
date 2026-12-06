@@ -44,7 +44,7 @@ npm run lint -- --quiet
 npm run lint --prefix cordova-plugin-moodleapp
 npm exec --offline -- tsc --noEmit -p tsconfig.app.json
 npm run test:ci
-bash cordova-plugin-dokimos/tests/test-state.sh
+npm test --prefix cordova-plugin-dokimos
 node --test scripts/dokimos/build-tools.test.mjs
 npm run build:prod
 npm run prod --prefix cordova-plugin-moodleapp
@@ -54,6 +54,8 @@ node scripts/dokimos/artifacts.mjs
 ```
 
 `npm ci` must use the committed lockfiles. Do not replace it with unpinned dependency updates to fix build errors. The prepare helper invokes the installed Cordova CLI and adds `android@15.0.0` from the installed package. It checks an already generated platform's version and refuses a mismatched platform. A clean clone needs no generated `platforms/` directory committed to Git.
+
+Cordova copies local native plugins when installing them; editing a Java file under `cordova-plugin-dokimos/` does not reliably refresh an already installed copy. After changing native plugin sources, recreate the generated `platforms/android` and `plugins` directories from a clean checkout, then run the preparation/build steps again. Keep source changes in the plugin directories, never only in generated Android files. Avoid removing/reinstalling plugins while a web build or TypeScript test is running, because Cordova can temporarily change local `node_modules` links.
 
 The source repository does not include non-English translation packs. `npm run translations` retrieves the pinned official Moodle pack revision before tests and asset generation. The main web build runs the upstream Gulp asset-generation hook. The separate native bridge build generates `cordova-plugin-moodleapp/www/index.js`. Cordova then copies the web assets and installs the plugins declared by this repository.
 
