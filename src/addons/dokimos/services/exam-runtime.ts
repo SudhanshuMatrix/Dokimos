@@ -70,9 +70,31 @@ export class DokimosExamRuntimeService {
         if (siteId !== CoreSites.getCurrentSiteId()) {
             throw new Error('The signed-in account changed. Verify this examination again.');
         }
-        const data = await site.write<{ grant: string }>('local_dokimos_prepare_session', {
-            quizid: quizId, deviceid, consentversion: policy.consentversion, grant: existing?.grant ?? '',
+        const request = (grant: string): Promise<{ grant: string }> => site.write('local_dokimos_prepare_session', {
+            quizid: quizId, deviceid, consentversion: policy.consentversion, grant,
         });
+        let data: { grant: string };
+        try {
+            data = await request(existing?.grant ?? '');
+        } catch (error) {
+            if (!existing || !this.isInvalidGrant(error)) { throw error; }
+            // A rejected grant can still be needed to investigate/recover an unfinished attempt.
+            // Never replace it merely because a request failed or the device clock says it expired.
+            const response = await site.read<{ attempts: { state: string }[]; warnings?: unknown[] }>(
+                site.wsAvailable('mod_quiz_get_user_quiz_attempts') ?
+                    'mod_quiz_get_user_quiz_attempts' : 'mod_quiz_get_user_attempts',
+                { quizid: quizId, userid: site.getUserId(), status: 'all', includepreviews: false },
+                { getFromCache: false, saveToCache: false, emergencyCache: false },
+            );
+            if (!Array.isArray(response.attempts) || response.warnings?.length ||
+                    response.attempts.some(attempt => !['finished', 'abandoned'].includes(attempt.state))) {
+                throw new Error('An unfinished attempt may still need this device grant. Resume it or contact your examiner.');
+            }
+            if (siteId !== CoreSites.getCurrentSiteId()) {
+                throw new Error('The signed-in account changed. Verify this examination again.');
+            }
+            data = await request('');
+        }
         const prepared = { grant: data.grant, deviceid, consentversion: policy.consentversion, policy };
         await bridge.secureSet(dokimosStorageKey(siteId, 'grant', quizId), JSON.stringify(prepared));
         if (siteId !== CoreSites.getCurrentSiteId()) {
@@ -80,6 +102,43 @@ export class DokimosExamRuntimeService {
         }
 
         return prepared;
+    }
+
+    /**
+     * Validate a cached grant before a new core attempt without silently issuing a replacement.
+     * A definitive rejection returns to fresh camera/consent verification; resumptions use prepared() directly.
+     *
+     * @param quizId Moodle quiz ID.
+     * @param policy Current authenticated policy for a new attempt.
+     * @returns Existing server-validated grant, or undefined when preflight must be repeated.
+     */
+    async preparedForNewAttempt(quizId: number, policy: DokimosPolicy): Promise<DokimosPreparedExam | undefined> {
+        const site = CoreSites.getRequiredCurrentSite();
+        const siteId = site.getId();
+        const existing = await this.prepared(quizId, siteId);
+        if (!existing || existing.consentversion !== policy.consentversion) { return; }
+        if (siteId !== CoreSites.getCurrentSiteId()) { throw new Error('The signed-in account changed.'); }
+        try {
+            await site.write('local_dokimos_prepare_session', {
+                quizid: quizId, deviceid: existing.deviceid, consentversion: existing.consentversion, grant: existing.grant,
+            });
+        } catch (error) {
+            if (this.isInvalidGrant(error)) { return; }
+            throw error;
+        }
+        if (siteId !== CoreSites.getCurrentSiteId()) { throw new Error('The signed-in account changed.'); }
+
+        return existing;
+    }
+
+    /**
+     * Match only the plugin's definitive server rejection, never an HTTP/authentication/network failure.
+     *
+     * @param error Failed server request.
+     * @returns Whether the grant was definitively rejected.
+     */
+    private isInvalidGrant(error: unknown): boolean {
+        return !!error && typeof error === 'object' && 'errorcode' in error && error.errorcode === 'invalidgrant';
     }
 
     /**
