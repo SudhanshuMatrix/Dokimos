@@ -25,6 +25,7 @@ if (data_submitted()) {
         'Human assessment saved. Examination grades were not changed.', null, \core\output\notification::NOTIFY_SUCCESS);
 }
 $result = \local_dokimos\reviews::get($quizid, $page, 50);
+$livesessions = \local_dokimos\reviews::live_sessions($quizid, $sessionpage);
 echo $OUTPUT->header();
 echo $OUTPUT->notification(get_string('advisory', 'local_dokimos'), \core\output\notification::NOTIFY_INFO);
 echo html_writer::tag('p', 'Sessions: ' . $result['summary']['sessions'] . ' · In progress: ' . $result['summary']['active'] .
@@ -37,7 +38,7 @@ echo html_writer::link(new moodle_url('/mod/quiz/report.php', ['id' => $cm->id, 
     'Moodle grading and results', ['class' => 'btn btn-secondary mb-3']);
 $sessiontable = new html_table();
 $sessiontable->head = ['Participant', 'Moodle attempt state', 'Last synchronization', 'Review threshold'];
-foreach (\local_dokimos\reviews::live_sessions($quizid, $sessionpage) as $session) {
+foreach ($livesessions as $session) {
     $sessiontable->data[] = [
         html_writer::link(new moodle_url('/mod/quiz/review.php', ['attempt' => $session['attemptid']]), s($session['fullname'])),
         s($session['state']), userdate($session['lastseen']),

@@ -32,6 +32,10 @@ PHP syntax checks passed for all 36 PHP files in the backend at that checkpoint.
 
 A separate **normal Moodle installation**, outside the PHPUnit database, was also initialized for UI acceptance. Real HTTP requests successfully authenticated an enrolled student through `/login/token.php`, fetched `core_webservice_get_site_info`, confirmed all eight Dokimos services, listed three real enrolled quizzes and retrieved both enabled/disabled policies with examiner/admin privileges correctly absent for the student. Its synthetic accounts and passwords are test-only and are not included in the repository.
 
+Real Chromium/Playwright acceptance on that installation also passed for examiner and administrator browser logins, the examination-management dashboard, and the proctoring-review page. A student saw no management controls and was denied direct access to the examiner review URL. Examiner result CSV/PDF and advisory-event CSV/PDF downloads completed; both PDFs parsed as one-page documents with the expected content, and no JavaScript page errors occurred. The result export contained the actual synthetic student's in-progress attempt as **Not graded**. The normal installation had no proctoring sessions, so its advisory exports correctly contained only headers; populated event/review behavior is covered by the PostgreSQL integration suite above.
+
+Browser acceptance exposed and fixed a real page-ordering defect: all review authorization/session queries must run before Moodle starts rendering the page header. The isolated development installation also now uses physical plugin copies, as deployment does; symlinking page-entry PHP files outside the Moodle tree changes `__DIR__` and is not an equivalent plugin installation.
+
 ## Reproduce
 
 Use a clean Moodle checkout at the source commit above, PHP 8.2 or 8.3 with Moodle's required extensions, Composer and PostgreSQL 17. Create an isolated database owned by a test-only user. Do not point a test configuration at a live institution database.
