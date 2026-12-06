@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<XMLDB PATH="local/dokimos/db" VERSION="20261206" COMMENT="Dokimos proctoring metadata; no photographs, video or answers">
+  <TABLES>
+    <TABLE NAME="local_dokimos_policy" COMMENT="Opt-in proctoring policy for one Moodle quiz">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="quizid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="enabled" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="requirecamera" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1"/>
+        <FIELD NAME="securewindow" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1"/>
+        <FIELD NAME="blockclipboard" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="1"/>
+        <FIELD NAME="faceabsenceseconds" TYPE="int" LENGTH="5" NOTNULL="true" DEFAULT="10"/>
+        <FIELD NAME="multiplefaceseconds" TYPE="int" LENGTH="5" NOTNULL="true" DEFAULT="3"/>
+        <FIELD NAME="headposeseconds" TYPE="int" LENGTH="5" NOTNULL="true" DEFAULT="10"/>
+        <FIELD NAME="maxroll" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="30"/>
+        <FIELD NAME="maxoffset" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="40"/>
+        <FIELD NAME="warningsbeforeflag" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="3"/>
+        <FIELD NAME="retentiondays" TYPE="int" LENGTH="5" NOTNULL="true" DEFAULT="30"/>
+        <FIELD NAME="consentversion" TYPE="char" LENGTH="40" NOTNULL="true" DEFAULT="1"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="quizid" TYPE="foreign-unique" FIELDS="quizid" REFTABLE="quiz" REFFIELDS="id"/>
+      </KEYS>
+    </TABLE>
+    <TABLE NAME="local_dokimos_exemption" COMMENT="Individual accommodation without changing grades or exam time">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="quizid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="contextid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="expires" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="createdby" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true"/>
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id"/><KEY NAME="quizid" TYPE="foreign" FIELDS="quizid" REFTABLE="quiz" REFFIELDS="id"/><KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/></KEYS>
+      <INDEXES><INDEX NAME="quiz-user" UNIQUE="true" FIELDS="quizid, userid"/></INDEXES>
+    </TABLE>
+    <TABLE NAME="local_dokimos_grant" COMMENT="Hashed single-attempt preflight tokens, never the plaintext secret">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="quizid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="contextid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="tokenhash" TYPE="char" LENGTH="64" NOTNULL="true"/>
+        <FIELD NAME="devicehash" TYPE="char" LENGTH="64" NOTNULL="true"/>
+        <FIELD NAME="consentversion" TYPE="char" LENGTH="40" NOTNULL="true"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="expires" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="attemptid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id"/></KEYS>
+      <INDEXES><INDEX NAME="tokenhash" UNIQUE="true" FIELDS="tokenhash"/><INDEX NAME="user-quiz" UNIQUE="false" FIELDS="userid, quizid"/><INDEX NAME="expires" UNIQUE="false" FIELDS="expires"/></INDEXES>
+    </TABLE>
+    <TABLE NAME="local_dokimos_session" COMMENT="One metadata-only proctoring session per real Moodle attempt">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="attemptid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="quizid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="contextid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="grantid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="policyjson" TYPE="text" NOTNULL="true"/>
+        <FIELD NAME="deadline" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="state" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="inprogress"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="lastseen" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="retainuntil" TYPE="int" LENGTH="10" NOTNULL="true"/>
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id"/><KEY NAME="attemptid" TYPE="foreign-unique" FIELDS="attemptid" REFTABLE="quiz_attempts" REFFIELDS="id"/><KEY NAME="grantid" TYPE="foreign-unique" FIELDS="grantid" REFTABLE="local_dokimos_grant" REFFIELDS="id"/></KEYS>
+      <INDEXES><INDEX NAME="retainuntil" UNIQUE="false" FIELDS="retainuntil"/><INDEX NAME="context-user" UNIQUE="false" FIELDS="contextid, userid"/></INDEXES>
+    </TABLE>
+    <TABLE NAME="local_dokimos_event" COMMENT="Advisory client events; neither proof of misconduct nor grading inputs">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="sessionid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="eventid" TYPE="char" LENGTH="64" NOTNULL="true"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="contextid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="type" TYPE="char" LENGTH="40" NOTNULL="true"/>
+        <FIELD NAME="occurredat" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="receivedat" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="details" TYPE="text" NOTNULL="true"/>
+        <FIELD NAME="payloadhash" TYPE="char" LENGTH="64" NOTNULL="true"/>
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id"/><KEY NAME="sessionid" TYPE="foreign" FIELDS="sessionid" REFTABLE="local_dokimos_session" REFFIELDS="id"/></KEYS>
+      <INDEXES><INDEX NAME="session-event" UNIQUE="true" FIELDS="sessionid, eventid"/><INDEX NAME="context-user" UNIQUE="false" FIELDS="contextid, userid"/></INDEXES>
+    </TABLE>
+    <TABLE NAME="local_dokimos_review" COMMENT="Append-only reviewer decisions until retention or privacy deletion">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="eventid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="reviewerid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="disposition" TYPE="char" LENGTH="20" NOTNULL="true"/>
+        <FIELD NAME="note" TYPE="text" NOTNULL="true"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true"/>
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id"/><KEY NAME="eventid" TYPE="foreign" FIELDS="eventid" REFTABLE="local_dokimos_event" REFFIELDS="id"/></KEYS>
+      <INDEXES><INDEX NAME="reviewerid" UNIQUE="false" FIELDS="reviewerid"/></INDEXES>
+    </TABLE>
+  </TABLES>
+</XMLDB>
