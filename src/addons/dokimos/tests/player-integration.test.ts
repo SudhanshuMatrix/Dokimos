@@ -14,13 +14,14 @@ import {
     AddonModQuizQuizWSData,
 } from '@addons/mod/quiz/services/quiz';
 import { AddonModQuizHelper } from '@addons/mod/quiz/services/quiz-helper';
-import { CoreQuestionQuestionForView } from '@features/question/services/question';
+import { CoreQuestionQuestionForView, CoreQuestionsAnswers } from '@features/question/services/question';
+import { CoreQuestionHelper } from '@features/question/services/question-helper';
 import { CoreAlerts } from '@services/overlays/alerts';
 import { CoreLoadings } from '@services/overlays/loadings';
 import { CoreSites } from '@services/sites';
 import { CoreDirectivesRegistry } from '@static/directives-registry';
 import { CoreWait } from '@static/wait';
-import { DokimosApi, DokimosPolicy } from '../services/api';
+import { DokimosApi, DokimosPolicy, DokimosSession } from '../services/api';
 import { DokimosAnswers } from '../services/answers';
 import { DokimosExamRuntime, DokimosPreparedExam } from '../services/exam-runtime';
 import { DokimosEncryptedJournal } from '../classes/encrypted-journal';
@@ -31,6 +32,7 @@ class PlayerHarness extends AddonModQuizPlayerPage {
 
     recovery?: Promise<void>;
     recoveryStates: { page: number; loaded: boolean }[] = [];
+    useRealSubmission = false;
 
     /**
      * Inspect the mocked autosave boundary while retaining the real player lifecycle.
@@ -51,6 +53,8 @@ class PlayerHarness extends AddonModQuizPlayerPage {
             stopCheckChangesProcess: () => undefined,
             startCheckChangesProcess: () => undefined,
             setAutoSaveTimer: () => undefined,
+            cancelAutoSave: () => undefined,
+            hideAutoSaveError: () => undefined,
         });
         Object.defineProperty(this, 'content', { value: () => ({ scrollToTop: jest.fn() }) });
     }
@@ -70,7 +74,16 @@ class PlayerHarness extends AddonModQuizPlayerPage {
     protected initTimer(): void { return; }
 
     /** @inheritdoc */
-    protected async processAttempt(): Promise<void> { return; }
+    protected async processAttempt(userFinish?: boolean, timeUp?: boolean, retrying?: boolean, siteId?: string): Promise<void> {
+        if (this.useRealSubmission) {
+            await super.processAttempt(userFinish, timeUp, retrying, siteId);
+        }
+    }
+
+    /** Submit through the real protected player method while keeping rendering boundaries mocked. */
+    async submitCurrentAnswers(): Promise<void> {
+        await super.processAttempt(false, false);
+    }
 
     /** @inheritdoc */
     protected restoreLocalDraft(page: number): Promise<void> {
@@ -94,6 +107,13 @@ describe('protected quiz player startup and successful-load recovery', () => {
     let stage: jest.Mock;
     let currentSite: string;
     let policyRead: jest.Mock;
+    let prepare: jest.Mock;
+    let save: jest.Mock;
+    let acknowledge: jest.Mock;
+    let clearJournalA: jest.Mock;
+    let clearJournalB: jest.Mock;
+    let journal: jest.Mock;
+    let runtimeFinish: jest.Mock;
     let form: HTMLFormElement;
     let answer: HTMLInputElement;
     let sequence: HTMLInputElement;
@@ -112,20 +132,33 @@ describe('protected quiz player startup and successful-load recovery', () => {
             answers: { 'q123:1_answer': 'unsynchronized response', 'q123:1_:sequencecheck': '1' },
         });
         policyRead = jest.fn().mockResolvedValue(policy);
+        prepare = jest.fn(async (questions: unknown[], answers: CoreQuestionsAnswers) => answers);
+        save = jest.fn().mockResolvedValue(undefined);
+        acknowledge = jest.fn().mockResolvedValue(undefined);
+        clearJournalA = jest.fn().mockResolvedValue(undefined);
+        clearJournalB = jest.fn().mockResolvedValue(undefined);
+        runtimeFinish = jest.fn().mockResolvedValue(undefined);
+        journal = jest.fn((attemptId: number, owner = currentSite) => mock<DokimosEncryptedJournal>({
+            recover, stage, acknowledge, clear: owner === 'site-a' ? clearJournalA : clearJournalB,
+        }));
         mockSingleton(DokimosApi, { policy: policyRead });
         mockSingleton(DokimosExamRuntime, {
             prepared: async () => prepared,
             preparedForNewAttempt: async () => prepared,
             open,
+            finish: runtimeFinish,
+            session: undefined,
         });
         mockSingleton(AddonModQuizHelper, {
             getAndCheckPreflightData: async (quiz, access, preflight, options) => options?.attempt ?? createAttempt(),
         });
         mockSingleton(AddonModQuiz, {
             getAttemptAccessInformation: async () => ({ isfinished: false, preventnewattemptreasons: [] }),
+            processAttempt: save,
         });
+        mockSingleton(CoreQuestionHelper, { prepareAnswers: prepare, clearTmpData: async () => undefined });
         mockSingleton(DokimosAnswers, {
-            journal: () => mock<DokimosEncryptedJournal>({ recover, stage }),
+            journal,
             status: new BehaviorSubject(''),
         });
         mockSingleton(CoreAlerts, { showError: async () => null, confirm: jest.fn().mockResolvedValue(undefined) });
@@ -304,5 +337,98 @@ describe('protected quiz player startup and successful-load recovery', () => {
         expect(player.autosaveProbe.startCheckChangesProcess).not.toHaveBeenCalled();
         expect(player.autosaveProbe.setAutoSaveTimer).not.toHaveBeenCalled();
         expect(stage).not.toHaveBeenCalled();
+    });
+
+    it('passes the originating site through manual answer preparation, encrypted staging and server submission', async () => {
+        recover.mockResolvedValue(undefined);
+        stage.mockResolvedValue({ page: 0, revision: 'submitted-1' });
+        await player.start();
+        await player.recovery;
+        await player.submitCurrentAnswers();
+
+        expect(prepare).toHaveBeenCalledWith(expect.anything(), expect.anything(), false, 'mmaModQuiz', 8, 'site-a');
+        expect(journal).toHaveBeenLastCalledWith(31, 'site-a');
+        expect(save).toHaveBeenCalledWith(
+            player.quiz,
+            attempt,
+            expect.anything(),
+            expect.anything(),
+            false,
+            false,
+            false,
+            'site-a',
+        );
+        expect(acknowledge).toHaveBeenCalledWith(0, 'submitted-1');
+    });
+
+    it('aborts before local staging or sending when the account changes during attachment preparation', async () => {
+        recover.mockResolvedValue(undefined);
+        await player.start();
+        await player.recovery;
+        journal.mockClear();
+        let preparedAnswers!: (answers: Record<string, string>) => void;
+        prepare.mockReturnValue(new Promise(resolve => { preparedAnswers = resolve; }));
+        const submission = player.submitCurrentAnswers();
+        currentSite = 'site-b';
+        preparedAnswers({ private: 'site-a answer' });
+
+        await expect(submission).rejects.toThrow('account changed');
+        expect(prepare.mock.calls[0][5]).toBe('site-a');
+        expect(journal).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+    });
+
+    it('keeps staging in the original namespace and aborts sending if the account changes during encryption', async () => {
+        recover.mockResolvedValue(undefined);
+        await player.start();
+        await player.recovery;
+        let stored!: () => void;
+        let started!: () => void;
+        const staging = new Promise<void>(resolve => { started = resolve; });
+        stage.mockImplementation(() => {
+            started();
+
+            return new Promise<void>(resolve => { stored = resolve; });
+        });
+        const submission = player.submitCurrentAnswers();
+        await staging;
+        currentSite = 'site-b';
+        stored();
+
+        await expect(submission).rejects.toThrow('account changed');
+        expect(journal).toHaveBeenLastCalledWith(31, 'site-a');
+        expect(save).not.toHaveBeenCalled();
+    });
+
+    it('cleans only the submitted account after a response and does not finish a newly opened runtime session', async () => {
+        recover.mockResolvedValue(undefined);
+        stage.mockResolvedValue({ page: 0, revision: 'submitted-1' });
+        await player.start();
+        await player.recovery;
+        player.useRealSubmission = true;
+        const oldSession = mock<DokimosSession>({ id: 11, attemptid: 31, policy });
+        const newSession = mock<DokimosSession>({ id: 12, attemptid: 31, policy });
+        mockSingleton(DokimosExamRuntime, { session: oldSession });
+        let accepted!: () => void;
+        let started!: () => void;
+        const sending = new Promise<void>(resolve => { started = resolve; });
+        save.mockImplementation(() => {
+            started();
+
+            return new Promise<void>(resolve => { accepted = resolve; });
+        });
+        const submission = player.finishAttempt(false, true);
+        await sending;
+        currentSite = 'site-b';
+        mockSingleton(DokimosExamRuntime, { session: newSession });
+        accepted();
+        await submission;
+
+        expect(save.mock.calls[0][7]).toBe('site-a');
+        expect(journal).toHaveBeenLastCalledWith(31, 'site-a');
+        expect(clearJournalA).toHaveBeenCalledTimes(1);
+        expect(clearJournalB).not.toHaveBeenCalled();
+        expect(runtimeFinish).not.toHaveBeenCalled();
+        expect(DokimosExamRuntime.session).toBe(newSession);
     });
 });

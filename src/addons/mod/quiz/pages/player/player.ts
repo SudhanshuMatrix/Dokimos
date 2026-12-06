@@ -71,6 +71,10 @@ import { CoreLoadings } from '@services/overlays/loadings';
 import { CoreAlerts } from '@services/overlays/alerts';
 import { AddonModQuizQuestionCardComponent } from '../../components/question-card/question-card';
 import { CoreSharedModule } from '@/core/shared.module';
+import { DokimosApi } from '@addons/dokimos/services/api';
+import { DokimosExamRuntime, DokimosPreparedExam } from '@addons/dokimos/services/exam-runtime';
+import { DokimosAnswers } from '@addons/dokimos/services/answers';
+import { restoreDokimosAnswers } from '@addons/dokimos/classes/encrypted-journal';
 
 /**
  * Page that allows attempting a quiz.
@@ -112,6 +116,13 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
     dueDateWarning?: string; // Warning about due date.
     courseId!: number; // The course ID the quiz belongs to.
     cmId!: number; // Course module ID.
+    readonly dokimosRuntime = DokimosExamRuntime;
+    readonly dokimosAnswerStatus = DokimosAnswers.status;
+    dokimosPrepared?: DokimosPreparedExam;
+    restoringDraft = false;
+    protected draftTimer?: ReturnType<typeof setTimeout>;
+    protected dokimosTimerSubscription?: Subscription;
+    protected draftRestored = new Set<number>();
     correctIcon = '';
     incorrectIcon = '';
     partialCorrectIcon = '';
@@ -123,6 +134,8 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
     protected newAttempt = false; // Whether the user is starting a new attempt.
     protected quizDataLoaded = false; // Whether the quiz data has been loaded.
     protected timeUpCalled = false; // Whether the time up function has been called.
+    protected finishAfterRestore = false;
+    protected readonly playerSiteId = CoreSites.getCurrentSiteId();
     protected autoSave!: AddonModQuizAutoSave; // Class to auto-save answers every certain time.
     protected autoSaveErrorSubscription?: Subscription; // To be notified when an error happens in auto-save.
     protected forceLeave = false; // If true, don't perform any check when leaving the view.
@@ -152,6 +165,12 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
             '#addon-mod_quiz-connection-error-button',
         );
 
+        this.dokimosTimerSubscription = DokimosExamRuntime.status.subscribe(status => {
+            if (status.active && status.remaining === 0 && this.attempt && this.loaded) {
+                this.timeUp();
+            }
+        });
+
         // Start the player when the page is loaded.
         this.start();
 
@@ -167,6 +186,9 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
      */
     ngOnDestroy(): void {
         this.stopAutoSave();
+        clearTimeout(this.draftTimer);
+        this.dokimosTimerSubscription?.unsubscribe();
+        void DokimosExamRuntime.stop();
 
         if (this.quiz) {
             // Unblock the quiz so it can be synced.
@@ -183,6 +205,7 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
         if (this.forceLeave || this.quizAborted || !this.questions.length || this.showSummary) {
             return true;
         }
+        if (this.restoringDraft) { return false; }
 
         // Save answers.
         const modal = await CoreLoadings.show('core.sending', true);
@@ -203,6 +226,18 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
         return true;
     }
 
+    /** Ionic can cache the player; reacquire native protection before making cached answers editable. */
+    async ionViewWillEnter(): Promise<void> {
+        if (!this.attempt || !this.dokimosPrepared || !this.loaded) {
+            return;
+        }
+        try {
+            await DokimosExamRuntime.open(this.attempt.id, this.dokimosPrepared);
+        } catch (error) {
+            CoreAlerts.showError(error);
+        }
+    }
+
     /**
      * Runs when the page is about to leave and no longer be the active page.
      */
@@ -211,6 +246,7 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
         const modal = await ModalController.getTop();
 
         modal?.dismiss();
+        await DokimosExamRuntime.stop();
     }
 
     /**
@@ -231,6 +267,7 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
         }
 
         let modal: CoreIonLoadingElement | undefined;
+        const siteId = this.playerSiteId;
 
         try {
             // Confirm that the user really wants to do it.
@@ -239,13 +276,15 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
             modal = await CoreLoadings.show('core.sending', true);
 
             // Get the answers.
-            const answers = await this.prepareAnswers(this.quiz.coursemodule);
+            const answers = await this.prepareAnswers(this.quiz.coursemodule, siteId);
+            this.requireCurrentAttemptSite(siteId);
 
             // Add the clicked button data.
             answers[button.name] = button.value;
 
             // Behaviour checks are always in online.
-            await AddonModQuiz.processAttempt(this.quiz, this.attempt, answers, this.preflightData);
+            await AddonModQuiz.processAttempt(this.quiz, this.attempt, answers, this.preflightData, false, false, false, siteId);
+            this.requireCurrentAttemptSite(siteId);
 
             this.reloadNavigation = true; // Data sent to server, navigation should be reloaded.
 
@@ -272,7 +311,9 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
             modal.dismissWithStatus('core.sent', true);
         } catch (error) {
             modal?.dismiss();
-            CoreAlerts.showError(error, { default: 'Error performing action.' });
+            if (siteId === CoreSites.getCurrentSiteId()) {
+                CoreAlerts.showError(error, { default: 'Error performing action.' });
+            }
         }
     }
 
@@ -284,7 +325,7 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
      * @param slot Slot of the question to scroll to.
      */
     async changePage(page: number, fromModal?: boolean, slot?: number): Promise<void> {
-        if (!this.attempt) {
+        if (!this.attempt || this.restoringDraft) {
             return;
         }
 
@@ -349,6 +390,10 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
             CoreAlerts.showError(error, { default: Translate.instant('addon.mod_quiz.errorgetquestions') });
         } finally {
             this.loaded = true;
+
+            if (this.questions.length && !this.showSummary) {
+                void this.restoreLocalDraft(this.attempt.currentpage ?? 0);
+            }
 
             if (slot !== undefined) {
                 // Scroll to the question.
@@ -423,8 +468,15 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
         }
 
         let modal: CoreIonLoadingElement | undefined;
+        const siteId = this.playerSiteId;
+        const quiz = this.quiz;
+        const attempt = this.attempt;
+        const offline = this.offline;
+        const runtimeSession = this.dokimosPrepared && DokimosExamRuntime.session?.attemptid === attempt.id ?
+            DokimosExamRuntime.session : undefined;
 
         try {
+            this.requireCurrentAttemptSite(siteId);
             // Show confirm if the user clicked the finish button and the quiz is in progress.
             if (!timeUp && this.attempt.state === AddonModQuizAttemptStates.IN_PROGRESS) {
                 let message = Translate.instant('addon.mod_quiz.confirmclose');
@@ -458,14 +510,26 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
 
             modal = await CoreLoadings.show('core.sending', true);
 
-            await this.processAttempt(userFinish, timeUp);
+            await this.processAttempt(userFinish, timeUp, false, siteId);
+            if (!offline) {
+                await DokimosAnswers.journal(attempt.id, siteId)?.clear();
+                // A failed evidence upload must never undo an acknowledged exam submission.
+                if (runtimeSession && DokimosExamRuntime.session === runtimeSession) {
+                    await CorePromiseUtils.ignoreErrors(DokimosExamRuntime.finish(quiz.id, runtimeSession));
+                }
+            }
+            if (siteId !== CoreSites.getCurrentSiteId() || this.attempt !== attempt || this.quiz !== quiz) {
+                modal.dismiss();
+
+                return; // Do not navigate, update UI, or finish another account's examination.
+            }
 
             // Trigger an event to notify the attempt was finished.
             CoreEvents.trigger(ADDON_MOD_QUIZ_ATTEMPT_FINISHED_EVENT, {
-                quizId: this.quiz.id,
-                attemptId: this.attempt.id,
-                synced: !this.offline,
-            }, CoreSites.getCurrentSiteId());
+                quizId: quiz.id,
+                attemptId: attempt.id,
+                synced: !offline,
+            }, siteId);
 
             CoreEvents.trigger(CoreEvents.ACTIVITY_DATA_SENT, { module: 'quiz' });
 
@@ -485,13 +549,17 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
             modal.dismissWithStatus('core.sent', true);
         } catch (error) {
             modal?.dismiss();
+            if (siteId !== CoreSites.getCurrentSiteId()) {
+                return;
+            }
             // eslint-disable-next-line promise/catch-or-return
             CoreAlerts
                 .showError(error, { default: Translate.instant('addon.mod_quiz.errorsaveattempt') })
                 .then(async alert => {
                     await alert?.onWillDismiss();
 
-                    if (error instanceof CoreWSError && error.errorcode === 'attemptalreadyclosed') {
+                    if (siteId === CoreSites.getCurrentSiteId() && error instanceof CoreWSError &&
+                            error.errorcode === 'attemptalreadyclosed') {
                         CoreNavigator.back();
                     }
 
@@ -502,17 +570,22 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
 
     /**
      * Fix sequence checks of current page.
+     *
+     * @param siteId Account which owns the attempt.
      */
-    protected async fixSequenceChecks(): Promise<void> {
+    protected async fixSequenceChecks(siteId = this.playerSiteId): Promise<void> {
         if (!this.attempt) {
             return;
         }
+        this.requireCurrentAttemptSite(siteId);
 
         // Get current page data again to get the latest sequencechecks.
         const data = await AddonModQuiz.getAttemptData(this.attempt.id, this.attempt.currentpage ?? 0, this.preflightData, {
             cmId: this.quiz?.coursemodule,
             readingStrategy: this.offline ? CoreSitesReadingStrategy.PREFER_CACHE : CoreSitesReadingStrategy.ONLY_NETWORK,
+            siteId,
         });
+        this.requireCurrentAttemptSite(siteId);
 
         const newSequenceChecks: Record<number, { name: string; value: string }> = {};
 
@@ -761,16 +834,31 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
      * Prepare the answers to be sent for the attempt.
      *
      * @param componentId Component ID.
+     * @param siteId Account which owns the attempt.
      * @returns Promise resolved with the answers.
      */
-    protected prepareAnswers(componentId: number): Promise<CoreQuestionsAnswers> {
+    protected prepareAnswers(componentId: number, siteId = this.playerSiteId): Promise<CoreQuestionsAnswers> {
+        this.requireCurrentAttemptSite(siteId);
+
         return CoreQuestionHelper.prepareAnswers(
             this.questions,
             this.getAnswers(),
             this.offline,
             this.component,
             componentId,
+            siteId,
         );
+    }
+
+    /**
+     * Reject stale player operations before they can use a newly selected account.
+     *
+     * @param siteId Captured account owning this operation.
+     */
+    protected requireCurrentAttemptSite(siteId: string): void {
+        if (!siteId || siteId !== this.playerSiteId || siteId !== CoreSites.getCurrentSiteId()) {
+            throw new Error('The signed-in account changed. Return to this examination account before saving.');
+        }
     }
 
     /**
@@ -779,29 +867,46 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
      * @param userFinish Whether the user clicked to finish the attempt.
      * @param timeUp Whether the quiz time is up.
      * @param retrying Whether we're retrying the change.
+     * @param siteId Account captured before preparing or submitting answers.
      */
-    protected async processAttempt(userFinish?: boolean, timeUp?: boolean, retrying?: boolean): Promise<void> {
+    protected async processAttempt(
+        userFinish?: boolean,
+        timeUp?: boolean,
+        retrying?: boolean,
+        siteId = this.playerSiteId,
+    ): Promise<void> {
         if (!this.quiz || !this.attempt) {
             return;
         }
+        this.requireCurrentAttemptSite(siteId);
+        const quiz = this.quiz;
+        const attempt = this.attempt;
+        const offline = this.offline;
 
         // Get the answers to send.
         let answers: CoreQuestionsAnswers = {};
 
         if (!this.showSummary) {
-            answers = await this.prepareAnswers(this.quiz.coursemodule);
+            answers = await this.prepareAnswers(quiz.coursemodule, siteId);
         }
+        this.requireCurrentAttemptSite(siteId);
 
+        clearTimeout(this.draftTimer);
+        const journal = DokimosAnswers.journal(attempt.id, siteId);
+        const draft = !this.showSummary ? await journal?.stage(attempt.currentpage ?? 0, answers) : undefined;
+        this.requireCurrentAttemptSite(siteId);
+        DokimosAnswers.status.next(draft ? 'Saved on device · synchronizing' : 'Synchronizing');
         try {
             // Send the answers.
             await AddonModQuiz.processAttempt(
-                this.quiz,
-                this.attempt,
+                quiz,
+                attempt,
                 answers,
                 this.preflightData,
                 userFinish,
                 timeUp,
-                this.offline,
+                offline,
+                siteId,
             );
         } catch (error) {
             if (!error || error.errorcode !== 'submissionoutofsequencefriendlymessage') {
@@ -810,7 +915,7 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
 
             try {
                 // There was an error with the sequence check. Try to ammend it.
-                await this.fixSequenceChecks();
+                await this.fixSequenceChecks(siteId);
             } catch {
                 throw error;
             }
@@ -821,10 +926,18 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
             }
 
             // Sequence checks updated, try to send the data again.
-            await this.processAttempt(userFinish, timeUp, true);
+            await this.processAttempt(userFinish, timeUp, true, siteId);
 
             return;
         }
+
+        if (draft && !offline) {
+            await journal?.acknowledge(draft.page, draft.revision);
+        }
+        if (siteId !== CoreSites.getCurrentSiteId() || this.attempt !== attempt || this.quiz !== quiz) {
+            return;
+        }
+        DokimosAnswers.status.next(offline ? 'Saved on device · awaiting synchronization' : 'Answers synchronized');
 
         // Answers saved, cancel auto save.
         this.autoSave.cancelAutoSave();
@@ -832,7 +945,7 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
 
         const formElement = this.formElement();
         if (formElement) {
-            CoreForms.triggerFormSubmittedEvent(formElement, !this.offline, CoreSites.getCurrentSiteId());
+            CoreForms.triggerFormSubmittedEvent(formElement, !offline, siteId);
         }
 
         await CoreQuestionHelper.clearTmpData(this.questions, this.component, this.quiz.coursemodule);
@@ -881,6 +994,10 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
             CoreAlerts.showError(error, { default: Translate.instant('addon.mod_quiz.errorgetquiz') });
         } finally {
             this.loaded = true;
+
+            if (this.attempt && this.questions.length && !this.showSummary) {
+                void this.restoreLocalDraft(this.attempt.currentpage ?? 0);
+            }
         }
     }
 
@@ -891,8 +1008,28 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
         if (!this.quiz || !this.quizAccessInfo) {
             return;
         }
+        this.requireCurrentAttemptSite(this.playerSiteId);
 
         let attempt = this.newAttempt ? undefined : this.lastAttempt;
+        const policy = await DokimosApi.policy(this.quiz.id);
+        if (!policy && this.quizAccessInfo.activerulenames.includes('quizaccess_dokimos')) {
+            throw new Error('The institution must enable Dokimos web services before this examination can start.');
+        }
+        if (policy?.enabled) {
+            this.dokimosPrepared = attempt ? await DokimosExamRuntime.prepared(this.quiz.id) :
+                await DokimosExamRuntime.preparedForNewAttempt(this.quiz.id, policy);
+            if (!this.dokimosPrepared) {
+                await CoreNavigator.navigateToSitePath(`dokimos-preflight/${this.courseId}/${this.cmId}`);
+                throw new Error('Complete the device and privacy checks before starting this examination.');
+            }
+            if (this.offline) {
+                throw new Error('A protected examination must be opened online to validate its session.');
+            }
+            this.preflightData.dokimosgrant = this.dokimosPrepared.grant;
+            if (attempt) {
+                await DokimosExamRuntime.open(attempt.id, this.dokimosPrepared);
+            }
+        }
 
         // Get the preflight data and start attempt if needed.
         attempt = await AddonModQuizHelper.getAndCheckPreflightData(
@@ -906,6 +1043,14 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
                 title: 'addon.mod_quiz.startattempt',
             },
         );
+
+        // A native startup failure must resume this server-created attempt on retry.
+        this.lastAttempt = attempt;
+        this.newAttempt = false;
+
+        if (this.dokimosPrepared) {
+            await DokimosExamRuntime.open(attempt.id, this.dokimosPrepared);
+        }
 
         // Re-fetch attempt access information with the right attempt (might have changed because a new attempt was created).
         this.attemptAccessInfo = await AddonModQuiz.getAttemptAccessInformation(this.quiz.id, attempt.id, {
@@ -928,11 +1073,123 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
         }
     }
 
+    /** Show permission or camera failures without losing the current examination. */
+    async retryDokimosProtection(): Promise<void> {
+        try {
+            await DokimosExamRuntime.retryProtection();
+        } catch (error) {
+            CoreAlerts.showError(error);
+        }
+    }
+
+    /**
+     * Format the server-anchored countdown without consulting the device's wall clock.
+     *
+     * @param seconds Remaining duration from the examination runtime.
+     * @returns Hours, minutes and seconds as needed.
+     */
+    formatDokimosTime(seconds: number): string {
+        const remaining = Math.max(0, Math.ceil(seconds));
+        const minutes = Math.floor(remaining / 60);
+        const tail = String(remaining % 60).padStart(2, '0');
+
+        return minutes >= 60 ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${tail}` :
+            `${String(minutes).padStart(2, '0')}:${tail}`;
+    }
+
+    /** Persist current form values promptly, without waiting for the network auto-save interval. */
+    saveLocalDraft(): void {
+        clearTimeout(this.draftTimer);
+        if (!this.attempt || this.showSummary || this.restoringDraft) {
+            return;
+        }
+        const journal = DokimosAnswers.journal(this.attempt.id);
+        const attemptId = this.attempt.id;
+        const siteId = CoreSites.getCurrentSiteId();
+        const page = this.attempt.currentpage ?? 0;
+        this.draftTimer = setTimeout(async () => {
+            if (this.attempt?.id !== attemptId || (this.attempt.currentpage ?? 0) !== page ||
+                    this.showSummary || this.restoringDraft || CoreSites.getCurrentSiteId() !== siteId) {
+                return;
+            }
+            try {
+                if (journal) {
+                    // Ionic/Angular updates the hidden answer fields after the originating input event.
+                    await journal.stage(page, this.getAnswers());
+                    DokimosAnswers.status.next('Saved on device · awaiting synchronization');
+                }
+            } catch {
+                DokimosAnswers.status.next('Device save failed · keep this screen open and reconnect');
+            }
+        }, 250);
+    }
+
+    /**
+     * Offer pending text recovery after a crash, keeping the server's current sequence checks.
+     *
+     * @param page Attempt page whose pending answers should be offered for recovery.
+     */
+    protected async restoreLocalDraft(page: number): Promise<void> {
+        if (!this.attempt || this.restoringDraft || this.draftRestored.has(page)) {
+            return;
+        }
+        const attemptId = this.attempt.id;
+        const siteId = CoreSites.getCurrentSiteId();
+        const current = (): boolean => this.attempt?.id === attemptId && (this.attempt.currentpage ?? 0) === page &&
+            CoreSites.getCurrentSiteId() === siteId && !this.showSummary && !this.timeUpCalled;
+        this.draftRestored.add(page);
+        try {
+            const draft = await DokimosAnswers.journal(this.attempt.id)?.recover(page);
+            if (!draft) {
+                return;
+            }
+            await CoreWait.nextTick();
+            await CoreDirectivesRegistry.waitDirectivesReady(this.element, 'core-question');
+            if (!current()) { return; }
+            await CoreAlerts.confirm('Unsynchronized answers were found on this device. Restore these answers for this page?');
+            if (!current()) { return; }
+            const form = document.forms['addon-mod_quiz-player-form'];
+            if (form) {
+                this.restoringDraft = true;
+                clearTimeout(this.draftTimer);
+                this.autoSave.stopCheckChangesProcess();
+                let restored = false;
+                try {
+                    await restoreDokimosAnswers(form, draft.answers);
+                    restored = true;
+                    DokimosAnswers.status.next('Recovered on-device draft · awaiting synchronization');
+                } finally {
+                    this.restoringDraft = false;
+                    const finishPending = this.finishAfterRestore;
+                    this.finishAfterRestore = false;
+                    if (current() && finishPending) {
+                        // Submit only a settled form; the server deadline is never extended.
+                        this.timeUp();
+                    } else if (current() && this.quiz && this.attempt) {
+                        this.autoSave.startCheckChangesProcess(this.quiz, this.attempt, this.preflightData, this.offline);
+                        if (restored) {
+                            this.saveLocalDraft();
+                            this.autoSave.setAutoSaveTimer(this.quiz, this.attempt, this.preflightData, this.offline);
+                        }
+                    }
+                }
+            }
+        } catch {
+            // Cancellation preserves the recovery record; it is removed only after a successful save.
+            DokimosAnswers.status.next('On-device draft kept · recovery not completed');
+        }
+    }
+
     /**
      * Quiz time has finished.
      */
     timeUp(): void {
         if (this.timeUpCalled) {
+            return;
+        }
+        if (this.restoringDraft) {
+            this.finishAfterRestore = true;
+
             return;
         }
 

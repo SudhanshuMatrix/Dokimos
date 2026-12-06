@@ -381,19 +381,29 @@ export class DokimosExamRuntimeService {
      * Only call after Moodle has acknowledged final submission; failed evidence remains recoverable.
      *
      * @param quizId Moodle quiz ID.
+     * @param expectedSession Session captured by the player before final submission.
      */
-    async finish(quizId: number): Promise<void> {
+    async finish(quizId: number, expectedSession = this.session): Promise<void> {
         const site = this.site;
         const session = this.session;
+        const run = this.lifecycle;
+        if (!site || !session || session !== expectedSession) {
+            return;
+        }
+        const ownsRuntime = (): boolean => run === this.lifecycle && this.session === session;
         try {
-            if (site && session) {
-                await this.flush();
-                await site.write('local_dokimos_finish_session', { sessionid: session.id });
+            await this.flush();
+            await site.write('local_dokimos_finish_session', { sessionid: session.id });
+            if (ownsRuntime()) {
                 await dokimosNative()?.secureRemove(dokimosStorageKey(site.getId(), 'grant', quizId));
+            }
+            if (ownsRuntime() && site.getId() === CoreSites.getCurrentSiteId()) {
                 await this.synchronizePending();
             }
         } finally {
-            await this.stop();
+            if (ownsRuntime()) {
+                await this.stop();
+            }
         }
     }
 
