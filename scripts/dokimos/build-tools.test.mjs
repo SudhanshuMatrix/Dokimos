@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -10,6 +10,8 @@ import { test } from 'node:test';
 const signing = resolve('scripts/dokimos/sign-release.mjs');
 const artifacts = resolve('scripts/dokimos/artifacts.mjs');
 const prepare = resolve('scripts/dokimos/prepare-android.mjs');
+const verifyAssets = resolve('scripts/dokimos/verify-apk-assets.mjs');
+const nativeSource = resolve('cordova-plugin-dokimos');
 const secretNames = ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'];
 
 test('release signing refuses a missing secret before invoking Cordova', () => {
@@ -100,4 +102,70 @@ test('preparation rejects stale generated native files before executing Cordova'
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
+});
+
+function checkArchiveFixture(alter = () => {}, compression = '-0') {
+    const directory = mkdtempSync(join(tmpdir(), 'dokimos-apk-assets-test-'));
+    try {
+        // This ZIP fixture tests packaged assets only; it is not an installable APK.
+        const fixtures = [
+            ['assets/blaze_face_short_range.tflite', 'assets/dokimos/blaze_face_short_range.tflite'],
+            ['assets/NOTICE.md', 'assets/dokimos/NOTICE.md'],
+            ['LICENSE', 'assets/dokimos/LICENSE'],
+            ['assets/MODEL_CARD.pdf', 'assets/dokimos/MODEL_CARD.pdf'],
+            ['www/dokimos.js', 'assets/www/plugins/cordova-plugin-dokimos/www/dokimos.js'],
+        ];
+        for (const [source, target] of fixtures) {
+            const output = join(directory, target);
+            mkdirSync(dirname(output), { recursive: true });
+            copyFileSync(join(nativeSource, source), output);
+        }
+        alter(directory);
+        const archive = join(directory, 'fixture.zip');
+        execFileSync('zip', ['-q', compression, '-r', archive, 'assets'], { cwd: directory });
+
+        return spawnSync(process.execPath, [verifyAssets, archive], { encoding: 'utf8' });
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+}
+
+test('APK asset gate rejects a missing native face model', () => {
+    const result = checkArchiveFixture(directory => rmSync(join(directory, 'assets/dokimos/blaze_face_short_range.tflite')));
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Cannot read required APK asset assets\/dokimos\/blaze_face_short_range\.tflite/);
+});
+
+test('APK asset gate rejects altered face model bytes', () => {
+    const result = checkArchiveFixture(directory => {
+        const file = join(directory, 'assets/dokimos/blaze_face_short_range.tflite');
+        const bytes = readFileSync(file);
+        bytes[bytes.length - 1] ^= 1;
+        writeFileSync(file, bytes);
+    });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Packaged asset differs from source: assets\/dokimos\/blaze_face_short_range\.tflite/);
+});
+
+test('APK asset gate requires the bundled license', () => {
+    const result = checkArchiveFixture(directory => rmSync(join(directory, 'assets/dokimos/LICENSE')));
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Cannot read required APK asset assets\/dokimos\/LICENSE/);
+});
+
+test('APK asset gate rejects a compressed model despite correct model bytes', () => {
+    const result = checkArchiveFixture(undefined, '-9');
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /face model must be stored uncompressed/);
+});
+
+test('APK asset gate accepts the exact source assets and bridge', () => {
+    const result = checkArchiveFixture();
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Verified packaged face model, attribution, license, model card and native bridge/);
 });

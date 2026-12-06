@@ -22,6 +22,9 @@
         <source-file src="src/android/EncryptedStore.java" target-dir="src/org/dokimos/exam" />
         <framework src="com.google.mediapipe:tasks-vision:1.0.0" />
         <framework src="src/android/dokimos.gradle" custom="true" type="gradleReference" />
-        <resource-file src="assets/blaze_face_short_range.tflite" target="app/src/main/assets/dokimos/blaze_face_short_range.tflite" />
+        <resource-file src="assets/blaze_face_short_range.tflite" target="assets/dokimos/blaze_face_short_range.tflite" />
+        <resource-file src="assets/NOTICE.md" target="assets/dokimos/NOTICE.md" />
+        <resource-file src="LICENSE" target="assets/dokimos/LICENSE" />
+        <resource-file src="assets/MODEL_CARD.pdf" target="assets/dokimos/MODEL_CARD.pdf" />
     </platform>
 </plugin>

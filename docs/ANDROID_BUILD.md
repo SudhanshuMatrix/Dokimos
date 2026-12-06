@@ -18,7 +18,7 @@ Dokimos keeps the upstream **Ionic + Angular + Cordova** build. It does not use 
 
 The upstream development branch specified target SDK 37 while shipping Cordova Android 15. Dokimos uses SDK 36, the supported target of that pinned platform. A future SDK upgrade should update Cordova and run the device matrix together. See [Apache Cordova's Android requirements](https://cordova.apache.org/docs/en/latest/guide/platforms/android/).
 
-Install the JDK, Node.js, Gradle and [Android SDK command-line tools](https://developer.android.com/studio). Set `JAVA_HOME` to JDK 17 and `ANDROID_HOME` to the SDK directory. Add the JDK, Gradle, Android `platform-tools` and `cmdline-tools/latest/bin` directories to your `PATH`.
+Install the JDK, Node.js, Gradle, the `zip` / `unzip` utilities, and [Android SDK command-line tools](https://developer.android.com/studio). Set `JAVA_HOME` to JDK 17 and `ANDROID_HOME` to the SDK directory. Add the JDK, Gradle, Android `platform-tools` and `cmdline-tools/latest/bin` directories to your `PATH`.
 
 ```bash
 sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
@@ -51,6 +51,7 @@ npm run prod --prefix cordova-plugin-moodleapp
 npm exec --offline -- es-check --config=.escheckrc
 node scripts/dokimos/prepare-android.mjs
 npm exec --offline -- cordova build android --debug -- --packageType=apk
+node scripts/dokimos/verify-apk-assets.mjs
 node scripts/dokimos/artifacts.mjs
 ```
 
@@ -74,6 +75,8 @@ Outputs:
 
 The debug key is for development. Android cannot update an existing installation signed with a different certificate; use the same release key for subsequent production versions. Uninstalling an existing app deletes its local data, including unsynchronized answers, so perform development installation tests on a separate emulator or test device.
 
+The APK verification step opens the actual built archive and compares the bundled face model, attribution notice, Apache license, model card and native JavaScript bridge with their source files. It also requires the model ZIP entry to be stored uncompressed, as MediaPipe opens an asset file descriptor. A successful Java compilation alone does not prove that the model was packaged at the asset path used by MediaPipe. CI applies this gate to debug and signed release APKs.
+
 Firebase push registration is disabled by default. Core examination functionality has no Firebase project or `google-services.json` requirement. The upstream push TypeScript types remain installed to preserve compatibility with upstream code.
 
 ## Release signing
@@ -91,6 +94,7 @@ For local release builds, provide the same names in the process environment thro
 
 ```bash
 node scripts/dokimos/sign-release.mjs
+node scripts/dokimos/verify-apk-assets.mjs dist/android/Dokimos-release.apk
 node scripts/dokimos/artifacts.mjs
 ```
 

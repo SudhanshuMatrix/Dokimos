@@ -85,6 +85,8 @@ jobs:
         run: node scripts/dokimos/prepare-android.mjs
       - name: Build debug APK
         run: npm exec --offline -- cordova build android --debug -- --packageType=apk
+      - name: Verify packaged native model and attribution
+        run: node scripts/dokimos/verify-apk-assets.mjs
       - name: Sign release APK and optional App Bundle
         id: sign
         if: github.event_name != 'pull_request'
@@ -110,7 +112,11 @@ jobs:
             echo 'signed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Collect artifacts and SHA-256 checksums
-        run: node scripts/dokimos/artifacts.mjs
+        run: |
+          if [[ -f dist/android/Dokimos-release.apk ]]; then
+            node scripts/dokimos/verify-apk-assets.mjs dist/android/Dokimos-release.apk
+          fi
+          node scripts/dokimos/artifacts.mjs
       - name: Upload debug APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
