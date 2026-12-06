@@ -51,7 +51,7 @@ Result exports contain the **current Moodle quiz grade**. They do not publish gr
 
 See [API.md](API.md) for the exact request sequence.
 
-- The app obtains a random, hashed-at-rest preflight grant only after authenticating and accepting the current notice version. The grant expires after five minutes until bound to an attempt.
+- The app obtains a random, hashed-at-rest preflight grant only after authenticating and accepting the current notice version. It can authorize a new core attempt for five minutes. An attempt started by Moodle inside that window can still bind after a connection interruption, subject to its original server deadline; already-bound live attempts keep their credential.
 - Moodle starts the attempt and its timer. Dokimos then binds the grant to that owned attempt and random app installation identifier.
 - Every protected core quiz preflight request must carry the same grant. A cached PHP login session alone does not bypass this check.
 - Session deadlines are recomputed from Moodle's effective settings, including user/group overrides and quiz access rules. Server time governs acceptance of answers; event timestamps cannot extend an examination.

@@ -23,7 +23,9 @@ Authenticate through `/login/token.php` using `service=moodle_mobile_app`. Send 
 6. Periodically call `local_dokimos_get_session(attemptid)` to refresh effective server time/deadline/state. Native timestamps should be anchored to this server time plus monotonic elapsed time. They remain client assertions, not the authority for answer acceptance.
 7. Submit using Moodle's normal `mod_quiz_process_attempt(..., finishattempt=true)`. Then call `local_dokimos_finish_session(sessionid)`. Finish is idempotent after Moodle has finished/abandoned the attempt; it cannot submit or discard answers itself.
 
-If the app terminates between steps 3 and 4, recover the real attempt and stored grant and perform step 4 **before** asking Moodle for attempt data. If local keys/credentials are lost, do not create a new device identifier and silently bypass the old binding. An examiner must arrange another attempt or a permitted accommodation.
+If the app terminates between steps 3 and 4, recover the real attempt and stored grant and perform step 4 **before** asking Moodle for attempt data. The five-minute grant expiry prevents new starts; it does not prevent later binding when the owned core attempt's **server-recorded start** fell inside the grant's original validity window and the examination deadline has not passed. Cleanup preserves a grant needed by such a live attempt. An already-bound live attempt retains its credential after issuance expiry.
+
+An unused expired grant, or a grant bound to a terminal/missing attempt, produces `invalidgrant` when passed to `prepare_session`. The client may request a new grant with an empty `grant` only after a fresh core attempt listing confirms there is no resumable attempt. Network failures are not evidence that a grant is invalid. If local keys/credentials are lost, do not create a new device identifier and silently bypass the old binding. An examiner must arrange another attempt or a permitted accommodation.
 
 ## Functions
 

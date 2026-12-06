@@ -30,7 +30,16 @@ final class retention {
         foreach ($expired as $session) {
             self::delete_session((int)$session->id);
         }
-        $DB->delete_records_select('local_dokimos_grant', 'attemptid = 0 AND expires < :since', ['since' => $now - 900]);
+        // Preserve a grant when core start succeeded but the client disconnected before binding.
+        // Its expiry prevents new starts; a live attempt with a server start inside that window can recover.
+        $unused = $DB->get_fieldset_sql("SELECT g.id FROM {local_dokimos_grant} g
+            WHERE g.attemptid = 0 AND g.expires < :since
+              AND NOT EXISTS (SELECT 1 FROM {quiz_attempts} a
+                  WHERE a.quiz = g.quizid AND a.userid = g.userid AND a.preview = 0
+                    AND a.state IN ('inprogress', 'overdue')
+                    AND a.timestart >= g.timecreated - 5 AND a.timestart <= g.expires)
+            ORDER BY g.id", ['since' => $now - 900], 0, 1000);
+        $DB->delete_records_list('local_dokimos_grant', 'id', $unused);
         $DB->delete_records_select('local_dokimos_exemption', 'expires > 0 AND expires < :now', ['now' => $now]);
         return count($expired);
     }

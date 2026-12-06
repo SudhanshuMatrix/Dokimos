@@ -120,6 +120,8 @@ final class api_test extends \externallib_advanced_testcase {
     public function test_open_and_recovery_are_idempotent(): void {
         global $DB;
         [$attemptid, $session, $grant] = $this->start();
+        // Issuance expiry must never invalidate a grant already bound to this live attempt.
+        $DB->set_field('local_dokimos_grant', 'expires', time() - 1, ['tokenhash' => hash('sha256', $grant)]);
         $again = api::open_session($attemptid, self::DEVICE, '1', $grant);
         $recovered = api::get_session($attemptid);
         $reused = api::prepare_session($this->quiz->id, self::DEVICE, '1', $grant);
@@ -130,6 +132,63 @@ final class api_test extends \externallib_advanced_testcase {
         external_api::clean_returnvalue(api::open_session_returns(), $recovered);
         $this->assertLessThanOrEqual(900, $recovered['deadline'] - $recovered['servertime']);
         $this->assertGreaterThan(890, $recovered['deadline'] - $recovered['servertime']);
+    }
+
+    public function test_expired_unbound_grant_cannot_be_renewed_without_an_accepted_start(): void {
+        global $DB;
+        $grant = api::prepare_session($this->quiz->id, self::DEVICE, '1');
+        $DB->set_field('local_dokimos_grant', 'expires', time() - 1, ['tokenhash' => hash('sha256', $grant['grant'])]);
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('invalidgrant', 'local_dokimos'));
+        api::prepare_session($this->quiz->id, self::DEVICE, '1', $grant['grant']);
+    }
+
+    public function test_start_recovers_after_grant_expiry_when_binding_was_interrupted(): void {
+        global $DB;
+        $grant = api::prepare_session($this->quiz->id, self::DEVICE, '1');
+        $preflight = [['name' => 'dokimosgrant', 'value' => $grant['grant']]];
+        $result = mod_quiz_external::start_attempt($this->quiz->id, $preflight);
+        $result = external_api::clean_returnvalue(mod_quiz_external::start_attempt_returns(), $result);
+        $attemptid = (int)$result['attempt']['id'];
+        // Simulate a lost connection between core start and open_session, then a restart.
+        $now = time();
+        $record = $DB->get_record('local_dokimos_grant', ['tokenhash' => hash('sha256', $grant['grant'])], '*', MUST_EXIST);
+        $record->timecreated = $now - 1500;
+        $record->expires = $now - 1200;
+        $DB->update_record('local_dokimos_grant', $record);
+        $DB->set_field('quiz_attempts', 'timestart', $now - 1400, ['id' => $attemptid]);
+        $DB->set_field('quiz', 'timelimit', 3600, ['id' => $this->quiz->id]);
+        retention::purge($now);
+        $this->assertTrue($DB->record_exists('local_dokimos_grant', ['id' => $record->id]));
+        $reused = api::prepare_session($this->quiz->id, self::DEVICE, '1', $grant['grant']);
+        $this->assertSame($grant['grant'], $reused['grant']);
+        $session = api::open_session($attemptid, self::DEVICE, '1', $reused['grant']);
+        $this->assertSame($attemptid, $session['attemptid']);
+        $this->assertSame('inprogress', $session['state']);
+        $this->assertEquals(1, $DB->count_records('local_dokimos_session'));
+        $data = mod_quiz_external::get_attempt_data($attemptid, 0, $preflight);
+        $this->assertCount(1, $data['questions']);
+    }
+
+    public function test_unbound_grant_cannot_bind_to_a_start_after_its_expiry(): void {
+        global $DB;
+        $grant = api::prepare_session($this->quiz->id, self::DEVICE, '1');
+        $preflight = [['name' => 'dokimosgrant', 'value' => $grant['grant']]];
+        $result = mod_quiz_external::start_attempt($this->quiz->id, $preflight);
+        $result = external_api::clean_returnvalue(mod_quiz_external::start_attempt_returns(), $result);
+        $DB->set_field('local_dokimos_grant', 'expires', (int)$result['attempt']['timestart'] - 1,
+            ['tokenhash' => hash('sha256', $grant['grant'])]);
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('invalidgrant', 'local_dokimos'));
+        api::open_session((int)$result['attempt']['id'], self::DEVICE, '1', $grant['grant']);
+    }
+
+    public function test_completed_attempt_grant_requires_a_new_consent_preparation(): void {
+        [$attemptid, $session, $grant, $preflight] = $this->start();
+        mod_quiz_external::process_attempt($attemptid, [], true, false, $preflight);
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('invalidgrant', 'local_dokimos'));
+        api::prepare_session($this->quiz->id, self::DEVICE, '1', $grant);
     }
 
     public function test_student_cannot_read_another_attempt(): void {

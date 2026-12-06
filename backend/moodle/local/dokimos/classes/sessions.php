@@ -63,7 +63,26 @@ final class sessions {
             if ($token !== '') {
                 $grant = self::find_grant($token);
                 if ((int)$grant->quizid !== $quizid || !hash_equals($grant->devicehash, $devicehash) ||
-                        $grant->consentversion !== $consentversion || (!$grant->attemptid && $grant->expires < time())) {
+                        $grant->consentversion !== $consentversion) {
+                    throw new \moodle_exception('invalidgrant', 'local_dokimos');
+                }
+                if ($grant->attemptid) {
+                    $bound = $DB->get_record('quiz_attempts', ['id' => $grant->attemptid,
+                        'quiz' => $quizid, 'userid' => $USER->id, 'preview' => 0], 'id, state');
+                    if (!$bound || !in_array($bound->state, [quiz_attempt::IN_PROGRESS, quiz_attempt::OVERDUE], true)) {
+                        // A completed attempt's credential cannot authorize a new attempt.
+                        throw new \moodle_exception('invalidgrant', 'local_dokimos');
+                    }
+                }
+                if (!$grant->attemptid && $grant->expires < time() && !$DB->record_exists_sql(
+                        "SELECT a.id FROM {quiz_attempts} a
+                          WHERE a.quiz = :quizid AND a.userid = :userid AND a.preview = 0
+                            AND a.state = :state AND a.timestart >= :earliest AND a.timestart <= :latest
+                            AND NOT EXISTS (SELECT 1 FROM {local_dokimos_session} s WHERE s.attemptid = a.id)",
+                        ['quizid' => $quizid, 'userid' => $USER->id, 'state' => quiz_attempt::IN_PROGRESS,
+                         'earliest' => (int)$grant->timecreated - 5, 'latest' => (int)$grant->expires])) {
+                    // An expired grant cannot start another attempt. It can recover a core start
+                    // accepted during its validity window if connectivity failed before binding.
                     throw new \moodle_exception('invalidgrant', 'local_dokimos');
                 }
                 return ['grant' => $token, 'expires' => (int)$grant->expires, 'servertime' => time()];
@@ -152,8 +171,9 @@ final class sessions {
                 return self::snapshot($existing, $attempt);
             }
             $policy = policy::get((int)$attempt->get_quizid());
-            if ($grant->attemptid || $grant->expires < time() || $grant->consentversion !== $policy['consentversion'] ||
-                    (int)$attempt->get_attempt()->timestart < (int)$grant->timecreated - 5) {
+            $started = (int)$attempt->get_attempt()->timestart;
+            if ($grant->attemptid || $grant->consentversion !== $policy['consentversion'] ||
+                    $started < (int)$grant->timecreated - 5 || $started > (int)$grant->expires) {
                 throw new \moodle_exception('invalidgrant', 'local_dokimos');
             }
             if (!$policy['enabled']) {

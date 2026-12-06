@@ -9,7 +9,7 @@ Moodle source: 9bf85a81cca25af2547355ad8950c40118567833 (MOODLE_405_STABLE)
 PHP:          8.2.32
 PostgreSQL:   17.12
 PHPUnit:      9.6.34
-Result:       OK (48 tests, 121 assertions)
+Result:       OK (52 tests, 134 assertions)
 ```
 
 This used the real Moodle schema, real users/enrolments/capabilities, the real question/quiz engine and the installed Dokimos plugins. PostgreSQL was initialized in an isolated test environment. Tests did not substitute mocked REST/quiz/grading implementations.
@@ -19,7 +19,8 @@ Coverage includes:
 - Authentication/context protection and server-derived role permissions.
 - Protected examination creation/start using a real question bank and core quiz service.
 - Expired, absent and wrong-device grants; inability to continue or submit through core APIs without the session credential.
-- Idempotent session binding and recovery, current server deadlines and Moodle user time-limit overrides.
+- Idempotent session binding, expired bound-grant reuse, recovery after a core start whose binding was interrupted, and retention of that recoverable grant; terminal-attempt grants cannot authorize another attempt.
+- Current server deadlines and Moodle user time-limit overrides.
 - Core answer saving, submission, automatic grading and timer-expiry autosubmission.
 - Retried face/multiple-face events, conflicting idempotency keys, native lifecycle/permission metadata, rejection of image/token/free-text payloads and impossible timestamps.
 - Review authorization, separate-group isolation, append-only human assessments, threshold highlighting and proof that flags/reviews do not alter grades.
