@@ -10,7 +10,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && a2enmod rewrite headers remoteip \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /var/www/html
-RUN git init . && git remote add origin https://github.com/moodle/moodle.git \
+# The Apache base owns its document root as www-data; Git runs as root during build.
+RUN chown root:root /var/www/html \
+    && git init . && git remote add origin https://github.com/moodle/moodle.git \
     && git fetch --depth=1 origin "$MOODLE_REF" && git checkout --detach FETCH_HEAD \
     && rm -rf .git
 COPY backend/moodle/local/dokimos /var/www/html/local/dokimos
