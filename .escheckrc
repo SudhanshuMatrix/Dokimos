@@ -3,7 +3,8 @@
         "ecmaVersion": "es2022",
         "files": [
             "www/*.js",
-            "cordova-plugin-moodleapp/www/*.js"
+            "cordova-plugin-moodleapp/www/*.js",
+            "cordova-plugin-dokimos/www/*.js"
         ],
         "checkFeatures": true,
         "checkForPolyfills": true,

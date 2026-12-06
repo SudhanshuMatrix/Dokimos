@@ -48,6 +48,7 @@ npm test --prefix cordova-plugin-dokimos
 node --test scripts/dokimos/build-tools.test.mjs
 npm run build:prod
 npm run prod --prefix cordova-plugin-moodleapp
+npm exec --offline -- es-check --config=.escheckrc
 node scripts/dokimos/prepare-android.mjs
 npm exec --offline -- cordova build android --debug -- --packageType=apk
 node scripts/dokimos/artifacts.mjs

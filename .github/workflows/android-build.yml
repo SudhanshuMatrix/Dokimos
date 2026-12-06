@@ -74,6 +74,13 @@ jobs:
         run: |
           npm run build:prod
           npm run prod --prefix cordova-plugin-moodleapp
+      - name: Check bundled JavaScript compatibility
+        run: |
+          npm exec --offline -- es-check --config=.escheckrc
+          if grep -qE '(^|[^-])\bstatic[ ]*\{' www/*.js cordova-plugin-moodleapp/www/*.js cordova-plugin-dokimos/www/*.js; then
+            echo '::error::Static initialization blocks are not supported by the upstream minimum WebView target.'
+            exit 1
+          fi
       - name: Prepare the actual Cordova Android project
         run: node scripts/dokimos/prepare-android.mjs
       - name: Build debug APK
