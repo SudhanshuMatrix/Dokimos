@@ -1,0 +1,219 @@
+name: Dokimos Android
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      build_aab:
+        description: Also build a signed Android App Bundle when signing secrets exist
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dokimos-android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    env:
+      CI: 'true'
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            cordova-plugin-moodleapp/package-lock.json
+      - name: Install dependencies from lockfiles
+        run: |
+          npm ci --no-audit
+          npm ci --no-audit --prefix cordova-plugin-moodleapp
+      - name: Read the installed Cordova toolchain
+        id: toolchain
+        run: node scripts/dokimos/toolchain.mjs
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: ${{ steps.toolchain.outputs.java-version }}
+      - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
+        with:
+          gradle-version: ${{ steps.toolchain.outputs.gradle-version }}
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools platforms;android-${{ steps.toolchain.outputs.android-api }} build-tools;${{ steps.toolchain.outputs.android-build-tools }}
+      - name: Generate app assets and lint
+        run: |
+          npm exec --offline -- gulp
+          npm run lint -- --quiet
+          npm run lint --prefix cordova-plugin-moodleapp
+      - name: Type check and run automated tests
+        run: |
+          npm exec --offline -- tsc --noEmit -p tsconfig.app.json
+          npm run test:ci
+          bash cordova-plugin-dokimos/tests/test-state.sh
+          node --test scripts/dokimos/build-tools.test.mjs
+      - name: Build the web application and native bridge
+        run: |
+          npm run build:prod
+          npm run prod --prefix cordova-plugin-moodleapp
+      - name: Prepare the actual Cordova Android project
+        run: node scripts/dokimos/prepare-android.mjs
+      - name: Build debug APK
+        run: npm exec --offline -- cordova build android --debug -- --packageType=apk
+      - name: Sign release APK and optional App Bundle
+        id: sign
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          DOKIMOS_BUILD_AAB: ${{ github.event_name != 'workflow_dispatch' || inputs.build_aab }}
+        run: |
+          present=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -n "${!name}" ]]; then present=$((present + 1)); fi
+          done
+          if [[ "$present" -eq 0 ]]; then
+            echo 'signed=false' >> "$GITHUB_OUTPUT"
+            echo 'Signing secrets are not configured. This run produces a debug APK.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$present" -ne 4 ]]; then
+            echo '::error::Configure all four ANDROID_* signing secrets, or remove the incomplete set.'
+            exit 1
+          else
+            node scripts/dokimos/sign-release.mjs
+            echo 'signed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Collect artifacts and SHA-256 checksums
+        run: node scripts/dokimos/artifacts.mjs
+      - name: Upload debug APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Dokimos-debug.apk
+          path: dist/android/Dokimos-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+      - name: Upload release APK
+        if: steps.sign.outputs.signed == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Dokimos-release.apk
+          path: dist/android/Dokimos-release.apk
+          if-no-files-found: error
+          compression-level: 0
+      - name: Upload release App Bundle
+        if: steps.sign.outputs.signed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.build_aab)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Dokimos-release.aab
+          path: dist/android/Dokimos-release.aab
+          if-no-files-found: error
+          compression-level: 0
+      - name: Upload checksums
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: SHA256SUMS.txt
+          path: dist/android/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Remove generated signing files even after cancellation
+        if: always()
+        run: rm -f platforms/android/release-signing.properties platforms/android/app/release-signing.properties
+
+  smoke:
+    name: Install and launch — API ${{ matrix.api }} ${{ matrix.profile }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 24
+            arch: x86_64
+            target: default
+            profile: Nexus 5
+          - api: 36
+            arch: x86_64
+            target: google_apis
+            profile: pixel_tablet
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: Dokimos-debug.apk
+          path: dist/android
+      - name: Allow the runner to use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: ${{ matrix.arch }}
+          target: ${{ matrix.target }}
+          profile: ${{ matrix.profile }}
+          disable-animations: true
+          script: bash scripts/dokimos/android-smoke.sh
+      - name: Upload launch evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: android-smoke-api-${{ matrix.api }}
+          path: dist/android-smoke
+          if-no-files-found: warn
+          retention-days: 14
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, smoke]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: Dokimos-*
+          merge-multiple: true
+          path: release
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: SHA256SUMS.txt
+          path: release
+      - name: Verify checksums and publish the tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          SIGNED: ${{ needs.build.outputs.signed }}
+        run: |
+          cd release
+          sha256sum --check SHA256SUMS.txt
+          if [[ "$SIGNED" == true ]]; then
+            echo 'Dokimos Android APKs and optional App Bundle. Verify downloads with SHA256SUMS.txt. The debug APK uses a development key; deploy Dokimos-release.apk for distribution.' > notes.md
+          else
+            echo 'Development build only. Release signing secrets were not configured, so this release contains Dokimos-debug.apk and its checksum. This APK is not signed for production distribution.' > notes.md
+          fi
+          gh release create "$RELEASE_TAG" --verify-tag --title "Dokimos $RELEASE_TAG" --notes-file notes.md Dokimos-* SHA256SUMS.txt
