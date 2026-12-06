@@ -59,6 +59,8 @@ Cordova copies local native plugins when installing them; editing a Java file un
 
 The source repository does not include non-English translation packs. `npm run translations` retrieves the pinned official Moodle pack revision before tests and asset generation. The main web build runs the upstream Gulp asset-generation hook. The separate native bridge build generates `cordova-plugin-moodleapp/www/index.js`. Cordova then copies the web assets and installs the plugins declared by this repository.
 
+Run lint, Jest and web builds sequentially: Gulp generates shared environment files, and concurrent compilers can exhaust memory. On machines with limited RAM, set `NG_BUILD_MAX_WORKERS=2` before the web build. Android CI already applies this Angular worker limit.
+
 Outputs:
 
 | File | Purpose |
