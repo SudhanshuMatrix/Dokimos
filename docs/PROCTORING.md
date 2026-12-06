@@ -5,9 +5,10 @@
 The Android Cordova plugin uses the front camera through Camera2. It runs the
 bundled MediaPipe BlazeFace short-range detector locally, at a maximum of five
 sampled frames per second. Camera frames and keypoint coordinates are transient
-memory objects; this implementation does not record or upload video, photographs,
-face embeddings, or audio. A small native camera preview stays visible while
-monitoring is active.
+memory objects. The proctoring monitor does not record or upload those frames,
+face embeddings, or audio. Student-chosen answer photographs use a separate
+Moodle upload flow and have different storage behavior. A small native camera
+preview stays visible while monitoring is active.
 
 The plugin reports sustained face absence, multiple faces, basic head deviation,
 and likely camera obstruction. It also reports Android activity pause/resume,
@@ -15,20 +16,29 @@ split-screen entry, camera permission failures, analysis failures, and explicit
 camera handoff for answer photographs. These are review signals. The plugin has
 no grading, disqualification, identity-matching, or punitive decision function.
 
-| Observation | Default duration | Interpretation |
-| --- | ---: | --- |
-| No detected face | 5 seconds | A face is not currently detected, for any reason |
-| Multiple detected faces | 1.5 seconds | More than one face-like region is detected |
-| Head deviation | 5 seconds | Eye-line roll exceeds 30° or normalized lateral nose offset exceeds 0.4 |
-| Likely obstruction | 3 seconds | The sampled luminance is unusually dark, bright or uniform |
-| Repeated flag cooldown | 15 seconds | Suppresses repeated flags of the same type |
+The standard Moodle policy and the native API's fallback values are different.
+The mobile examination runtime supplies the current server policy explicitly:
 
-Durations and geometric thresholds (`maxRollDegrees`, `maxNoseOffset`) are configured when starting a monitoring session. Evidence must be
-continuous: a camera observation gap over two seconds or a lifecycle pause resets
-its duration counter. An obstruction does not simultaneously create an absence
-flag. The detector confidence threshold is 0.6. Multiple faces, a long pause,
-lighting, eyeglasses, camera angle, coverings, disabilities, skin tone, and device
-quality can affect detections. Preflight checks and human review are mandatory.
+| Observation | Standard examination setting | Native API fallback | Interpretation |
+| --- | ---: | ---: | --- |
+| No detected face | 10 seconds | 5 seconds | A face is not currently detected, for any reason |
+| Multiple detected faces | 3 seconds | 1.5 seconds | More than one face-like region is detected |
+| Head deviation | 10 seconds | 5 seconds | Eye-line roll exceeds 30° or normalized lateral nose offset exceeds 0.4 |
+| Likely obstruction | 10 seconds, follows face-absence setting | 3 seconds | Sampled luminance is unusually dark, bright or uniform |
+| Repeated flag cooldown | 10 seconds per event type | 15 seconds | Suppresses repeated observations of the same type |
+
+Moodle policy controls absence, multiple-face and head-deviation durations from
+1 to 300 seconds, plus the roll and offset limits. The current mobile integration
+uses the absence duration for obstruction and a fixed 10-second cooldown; those
+two values do not have separate administrator settings. Native callers can pass
+`maxRollDegrees`, `maxNoseOffset`, the duration thresholds and `cooldownMs`.
+
+Evidence must be continuous: a camera observation gap over two seconds or a
+lifecycle pause resets its duration counter. An obstruction does not simultaneously
+create an absence flag. The detector confidence threshold is 0.6. Multiple faces,
+a long pause, lighting, eyeglasses, camera angle, coverings, disabilities, skin
+tone and device quality can affect detections. Preflight checks and human review
+are mandatory.
 
 Head deviation is a simple geometric estimate based on the detector's approximate
 eye and nose keypoints. Eye-line roll is measured in degrees. The lateral nose
@@ -49,11 +59,15 @@ which other application was opened or distinguish every interruption cause.
 
 1. Display the institution's policy and obtain the required consent before camera
    permission. Students denied access must have an accommodation/help path.
-2. Query capabilities and request camera permission. `start()` fails if the
-   camera, permission, model, inference, or recovery storage is unavailable.
-3. Preflight uses a session ID prefixed with `preflight:`. Read a successful
-   `status` event and require one unobstructed face. Preflight events must not be
-   submitted as evidence for a real attempt; acknowledge them locally after use.
+2. Query capabilities and request camera permission. A camera-required `start()`
+   rejects unavailable permission, camera, model or inference. Capabilities report
+   available native components; successful encrypted reads/writes are also needed
+   before a device grant can be stored. Storage failures are surfaced explicitly,
+   without a plaintext fallback.
+3. Preflight uses a session ID prefixed with `preflight:` and requires one
+   unobstructed face across at least 1.5 seconds of fresh observations. A gap over
+   2.5 seconds or a lifecycle/error event invalidates a previous pass. Preflight
+   events are not examination evidence and are acknowledged locally after use.
 4. For an examination, use `${siteId}:${serverSession.id}` as the native session ID.
    `start()` resolves only after a real inference, not after merely opening a
    permission dialog. Policy comes from the Moodle extension. The app supplies
@@ -61,25 +75,39 @@ which other application was opened or distinguish every interruption cause.
    anchor with Android monotonic time, so changing the device wall clock does not
    shift an event between upload retries.
 5. `FLAG_SECURE` restricts screenshots and recordings of the app window. The
-   plugin requests immersive full-screen mode, keeps the screen awake and clears
-   the app-accessible clipboard on entry. The examination WebView handles
+   plugin requests immersive full-screen mode and keeps the screen awake. When
+   the policy enables clipboard restrictions, it clears the app-accessible
+   clipboard on entry. The examination WebView handles
    copy/paste/cut restrictions. These do not prevent external photography,
    compromised operating systems, external displays in every configuration, or
    access to other apps on unmanaged devices.
 6. `onPause` closes the camera and records an activity-pause event. `onResume`
    starts a fresh camera verification, and camera errors remain visible to the
-   app. The native preview and camera are removed on stop/reset/destroy.
+   app. The native preview and camera are removed on normal stop/reset/destroy.
+   Abrupt process termination may prevent a final lifecycle event; it must not be
+   interpreted as proof that monitoring continued through that gap.
 7. `pauseCamera()` / `resumeCamera()` allow the handwritten-answer capture flow to
    own the camera temporarily. Both transitions and lifecycle interruptions are
    tagged for review; the secure window flag stays enabled.
-8. Optional kiosk mode requires institution management to allowlist Dokimos for
-   Android lock task. If `DevicePolicyManager.isLockTaskPermitted()` is false,
-   starting a kiosk-required session is rejected. There is no fallback claiming
-   that an unmanaged device is locked down.
+8. The native API supports managed-device kiosk mode when institution management
+   allowlists Dokimos for Android lock task. If
+   `DevicePolicyManager.isLockTaskPermitted()` is false, a kiosk request is rejected.
+   The current app runtime passes `kiosk: false`: an administrator policy/UI for
+   enabling it is not implemented. Institutions must integrate and validate that
+   native option before claiming a kiosk-required examination. Unmanaged devices
+   are not locked down.
 
 Permission rejection, camera error and storage error must pause entry or expose a
-clear recovery route in the app. Do not convert these failures to passing device
-checks or automatically fail the student.
+clear recovery route in the app. The examination runtime disables editing during
+protection loss and keeps the deadline running. Fresh inference can restore a
+camera interruption; storage errors require an explicit retry. AI face flags alone
+do not disable answering. Do not convert device failures into an automatic failing
+grade.
+
+An application cannot transmit a final submission while it is offline, terminated,
+or powered off. Moodle remains responsible for the effective deadline and overdue
+attempt processing through cron. Reopening a protected attempt requires online
+session validation; recovered local drafts are not proof of timely server receipt.
 
 ## Review, retention and accessibility
 
@@ -90,9 +118,12 @@ change a grade or disqualify a student.
 
 Configure retention in the Moodle plugin and run Moodle cron. Native pending
 metadata is encrypted, acknowledged explicitly after server receipt, scoped to
-site/session, and expires after seven days. The device queue is bounded to 5,000
-events and reports an error if it cannot safely persist more. No frames are
-included in that queue. See [PRIVACY.md](PRIVACY.md).
+site/session, and filtered for seven-day retention whenever the queue is accessed.
+That local filter uses the device's wall clock and is not an Android background
+purge job; unused devices can retain encrypted records until the next queue access.
+Server-side retention is a separate Moodle cron task. The device queue is bounded
+to 5,000 events and reports an error if it cannot safely persist more. No frames
+are included in that queue. See [PRIVACY.md](PRIVACY.md).
 
 Support server-approved camera exemptions, additional time, alternate assessment
 formats, and movement/visual accommodations. A camera exemption uses native
