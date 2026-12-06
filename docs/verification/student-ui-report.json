@@ -1,0 +1,13 @@
+{
+  "environment": "Development browser; actual Moodle 4.5/PostgreSQL; synthetic accounts",
+  "viewport_phone": "412x915",
+  "viewport_tablet": "1100x850",
+  "student_workspace_hidden": true,
+  "checks": [
+    "upcoming filter shows the scheduled examination",
+    "system dark mode applied by the app",
+    "protected examination blocks unsupported browser with native Android requirement"
+  ],
+  "page_errors": [],
+  "status": "passed"
+}

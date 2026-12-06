@@ -1,0 +1,43 @@
+{
+  "startedAt": "2026-12-06T06:46:55.845Z",
+  "checks": [
+    "Examiner dashboard exposes actual course, quiz creation, question banks, groups, policies and result export links without system user-management controls.",
+    {
+      "examinerReviewSummary": "Sessions: 0 · In progress: 0 · Events: 0 · Awaiting review: 0"
+    },
+    "Examiner result CSV/PDF and advisory-event CSV/PDF downloads completed with valid headers/signatures.",
+    "Administrator dashboard exposes user management, REST configuration and audit logs plus course examination tools.",
+    "Student management page has no privileged controls; direct proctoring-review navigation is rejected."
+  ],
+  "pageErrors": [],
+  "downloads": [
+    {
+      "filename": "examiner-results.csv",
+      "bytes": 103,
+      "validFormat": "csv",
+      "suggestedFilename": "Dokimos-examination-1-results.csv",
+      "lines": 2
+    },
+    {
+      "filename": "examiner-results.pdf",
+      "bytes": 146214,
+      "validFormat": "pdf",
+      "suggestedFilename": "Dokimos-examination-1-results.pdf"
+    },
+    {
+      "filename": "examiner-advisory-events.csv",
+      "bytes": 120,
+      "validFormat": "csv",
+      "suggestedFilename": "Dokimos-examination-2-advisory-events.csv",
+      "lines": 1
+    },
+    {
+      "filename": "examiner-advisory-events.pdf",
+      "bytes": 146338,
+      "validFormat": "pdf",
+      "suggestedFilename": "Dokimos-examination-2-advisory-events.pdf"
+    }
+  ],
+  "status": "passed",
+  "finishedAt": "2026-12-06T06:47:17.694Z"
+}

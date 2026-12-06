@@ -1,0 +1,29 @@
+# Changelog
+
+## Dokimos engineering preview — 2026-12-06
+
+Based on Moodle App revision `0234786399bda690503230eed7b3df7dc7ce56b0` (5.3.0 development).
+
+### Added
+
+- Dokimos examination dashboard, instruction and device/consent verification screens.
+- Native MediaPipe face detection, advisory events, preview, Android security flags and encrypted storage.
+- Server session/grant integration, server-anchored timer display, encrypted recovery journal and examination response cache.
+- Moodle policy, accommodation, review, retention and reporting plugins with a quiz access rule.
+- PostgreSQL deployment configuration and Android build/signing/release automation.
+- Reliability, privacy boundary, native bridge/state, build-tool and Moodle integration tests.
+
+### Changed
+
+- Product name, app icon/splash, navy/indigo theme and Android ID `org.dokimos.exam`.
+- Primary navigation focuses on examinations while retaining Moodle API compatibility.
+- Removed shared demo accounts and mandatory Firebase push configuration.
+- Decoupled upstream token storage from the push plugin using Android Keystore.
+- Matched Android SDK settings to the installed Cordova 15 platform (API 36).
+- Replaced upstream Moodle-specific CI gates with the Dokimos Android pipeline; kept inherited LMS acceptance tests manual-only.
+- Added bounded image capture dimensions and a proctor-camera pause/resume handoff for answer photographs.
+- Preserved upstream copyrights, Apache license and component-specific licenses.
+
+### Not yet implemented or accepted for production
+
+See `docs/IMPLEMENTATION_STATUS.md` for the complete feature matrix and test evidence. In particular, section timers, integrated coding/Judge0, gaze/identity/object detection and comprehensive real-device testing are not complete.

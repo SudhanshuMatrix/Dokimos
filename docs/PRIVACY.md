@@ -74,6 +74,13 @@ use a distinct AES-GCM format and Keystore alias
 required. Tokens in another Android application ID are not imported; users sign
 in again. A record with an unrecognized format fails explicitly.
 
+The separate inherited token-collection deletion step is best-effort: if native
+token deletion fails after the site database is removed, an encrypted token record
+can remain. The retryable Dokimos namespace purge above does not cover that
+failure. Account removal is also not server-side token revocation; institutions
+should revoke mobile tokens in Moodle when revocation is required. Retryable token
+erasure is part of the remaining local-retention work before production use.
+
 Local stores have separate retention behavior:
 
 - **Pending events:** site/session IDs prevent upload to another account. The queue

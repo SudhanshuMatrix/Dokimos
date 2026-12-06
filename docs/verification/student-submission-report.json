@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "attemptid": 1,
+  "state": "finished",
+  "automatic_questions": 3,
+  "automatic_states": [
+    "gradedright",
+    "gradedright",
+    "gradedright"
+  ],
+  "essay_state": "needsgrading",
+  "essay_text_persisted": true,
+  "png_attachment_persisted": true,
+  "question_count": 4,
+  "environment": "Actual Moodle 4.5/PostgreSQL with synthetic accounts; development-browser interface"
+}
