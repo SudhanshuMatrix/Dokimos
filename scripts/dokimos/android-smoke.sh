@@ -9,6 +9,7 @@ mkdir -p "$results"
 
 adb wait-for-device
 adb logcat -c
+adb shell dumpsys webviewupdate > "$results/webview-provider.txt"
 adb install -r "$apk"
 component="$(adb shell cmd package resolve-activity --brief "$package" | tr -d '\r' | tail -n 1)"
 if [[ "$component" != "$package/"* ]]; then

@@ -109,7 +109,7 @@ It uses Ubuntu 24.04, SHA-pinned actions, npm and Gradle caches, both lockfiles,
 
 This pipeline replaces the upstream `testing.yml`, whose fixed Moodle translation-index and dependency-count gates are specific to the upstream product. The inherited full-LMS Behat acceptance workflow remains available for manual compatibility investigations; it is not a Dokimos PR gate. Its expected navigation and fixtures must be adapted before treating it as Dokimos acceptance coverage.
 
-The next job installs and launches the debug APK on API 24 / Nexus 5 and API 36 / Pixel Tablet emulators. It checks launcher resolution, Android launch status, process survival and rotation, then preserves a screenshot and logcat. These are launch smoke tests. They do not replace camera, permission, accessibility, offline interruption, Moodle integration or examination integrity tests on real devices.
+The next job installs and launches the debug APK on API 24 / Nexus 5 and API 36 / Pixel Tablet emulators. It checks launcher resolution, Android launch status, process survival and rotation, then preserves a screenshot, logcat and the installed WebView provider details. These are native launch smoke tests; process survival does not prove that the Angular interface rendered successfully. A stock API 24 image can contain an older WebView than the app supports. These jobs do not replace WebView UI, camera, permission, accessibility, offline interruption, Moodle integration or examination integrity tests on real devices.
 
 After both emulator jobs pass, version-tag pushes create a GitHub Release containing the actual APKs/bundle and checksums. If signing is absent, the release explicitly describes itself as a development build. The release step verifies the tag exists and fails if a release for that tag already exists; it does not overwrite previously published downloads.
 
@@ -122,6 +122,6 @@ adb devices
 bash scripts/dokimos/android-smoke.sh dist/android/Dokimos-debug.apk
 ```
 
-The smoke script uses application ID `org.dokimos.exam`. The emulator must provide a sufficiently recent Android System WebView for the upstream Angular application. Camera proctoring needs an actual front camera or a configured emulator camera. An emulator with no camera is not evidence that face detection works on a student's hardware.
+The smoke script uses application ID `org.dokimos.exam`. The upstream `.browserslistrc` targets Android WebView / Chromium 93 and later; the Android OS API level alone does not establish browser compatibility. Use a current supported WebView on test and deployment devices and review the rendered UI, not only the Android launch status. Camera proctoring needs an actual front camera or a configured emulator camera. An emulator with no camera is not evidence that face detection works on a student's hardware.
 
 Before distributing a build, exercise the documented device checklist in `docs/PROCTORING.md`, verify the deployed Moodle plugin and REST service, and review `docs/IMPLEMENTATION_STATUS.md` for the features and validation actually completed in this version.
