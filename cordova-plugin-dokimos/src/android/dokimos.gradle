@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+// MediaPipe reads the bundled model through an asset file descriptor.
+android {
+    androidResources {
+        noCompress 'tflite'
+    }
+}

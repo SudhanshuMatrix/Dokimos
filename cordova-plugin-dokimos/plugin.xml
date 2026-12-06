@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0" xmlns:android="http://schemas.android.com/apk/res/android" id="cordova-plugin-dokimos" version="0.1.0">
+    <name>Dokimos</name>
+    <description>Local face monitoring, secure examination mode and encrypted recovery storage.</description>
+    <license>Apache-2.0</license>
+    <engines><engine name="cordova-android" version=">=14.0.0" /></engines>
+    <js-module src="www/dokimos.js" name="Dokimos">
+        <clobbers target="cordova.plugins.dokimos" />
+    </js-module>
+    <platform name="android">
+        <config-file target="res/xml/config.xml" parent="/*">
+            <feature name="Dokimos"><param name="android-package" value="org.dokimos.exam.DokimosPlugin" /></feature>
+        </config-file>
+        <config-file target="AndroidManifest.xml" parent="/*">
+            <uses-permission android:name="android.permission.CAMERA" />
+            <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+        </config-file>
+        <source-file src="src/android/DokimosPlugin.java" target-dir="src/org/dokimos/exam" />
+        <source-file src="src/android/FaceMonitor.java" target-dir="src/org/dokimos/exam" />
+        <source-file src="src/android/ProctoringState.java" target-dir="src/org/dokimos/exam" />
+        <source-file src="src/android/EncryptedStore.java" target-dir="src/org/dokimos/exam" />
+        <framework src="com.google.mediapipe:tasks-vision:1.0.0" />
+        <framework src="src/android/dokimos.gradle" custom="true" type="gradleReference" />
+        <resource-file src="assets/blaze_face_short_range.tflite" target="app/src/main/assets/dokimos/blaze_face_short_range.tflite" />
+    </platform>
+</plugin>

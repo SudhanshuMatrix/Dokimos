@@ -1,0 +1,9 @@
+{
+  "name": "cordova-plugin-dokimos",
+  "version": "0.1.0",
+  "description": "On-device proctoring and examination security for Dokimos Android",
+  "license": "Apache-2.0",
+  "cordova": { "id": "cordova-plugin-dokimos", "platforms": ["android"] },
+  "types": "types/index.d.ts",
+  "scripts": { "test": "node --test tests/bridge.test.js && sh tests/test-state.sh" }
+}
