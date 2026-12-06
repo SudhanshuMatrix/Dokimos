@@ -22,7 +22,7 @@
         "start": "ionic serve --browser=$MOODLE_APP_BROWSER --ssl",
         "serve:test": "NODE_ENV=testing ionic serve --no-open",
         "build": "NODE_OPTIONS=--max-old-space-size=8192 ionic build --configuration=development",
-        "build:prod": "NODE_OPTIONS=--max-old-space-size=8192 NODE_ENV=production ionic build --prod",
+        "build:prod": "NG_BUILD_MAX_WORKERS=2 NODE_OPTIONS=--max-old-space-size=8192 NODE_ENV=production ionic build --prod",
         "build:test": "NODE_OPTIONS=--max-old-space-size=8192 NODE_ENV=testing ionic build --configuration=testing",
         "dev:android": "concurrently \"npm run dev:android:app\" \"npm run dev:android:cordova\"",
         "dev:android:app": "ionic cordova run android --livereload --external --ssl",
@@ -42,7 +42,8 @@
         "lang:update-langpacks": "./scripts/update_langpacks.sh",
         "lang:detect-langpacks": "./scripts/update_langpacks.sh detect",
         "lang:create-langindex": "./scripts/create_langindex.sh",
-        "typecheck": "tsc --noEmit -p tsconfig.app.json"
+        "typecheck": "tsc --noEmit -p tsconfig.app.json",
+        "translations": "node scripts/dokimos/fetch-language-packs.mjs"
     },
     "dependencies": {
         "@angular/animations": "20.3.31",
@@ -145,6 +146,7 @@
         "angular-eslint": "20.7.0",
         "circular-dependency-plugin": "5.2.2",
         "concurrently": "9.2.4",
+        "cordova-plugin-dokimos": "file:cordova-plugin-dokimos",
         "cordova-plugin-moodleapp": "file:cordova-plugin-moodleapp",
         "cross-env": "10.1.0",
         "es-check": "9.7.1",
@@ -225,7 +227,8 @@
             "cordova-plugin-wkuserscript": {},
             "cordova-plugin-wkwebview-cookies": {},
             "cordova-sqlite-storage": {},
-            "nl.kingsquare.cordova.background-audio": {}
+            "nl.kingsquare.cordova.background-audio": {},
+            "cordova-plugin-dokimos": {}
         }
     },
     "private": true

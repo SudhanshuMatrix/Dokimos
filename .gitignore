@@ -86,3 +86,5 @@ Thumbs.db
 build-signing.json
 /artifacts/
 /backend/vendor/
+*-signing.properties
+build-signing*.json

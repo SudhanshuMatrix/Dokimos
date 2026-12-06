@@ -5,6 +5,7 @@ module.exports = {
     preset: 'jest-preset-angular',
     setupFilesAfterEnv: ['<rootDir>/src/testing/setup.ts'],
     testMatch: ['**/?(*.)test.ts'],
+    modulePathIgnorePatterns: ['<rootDir>/plugins/', '<rootDir>/platforms/', '<rootDir>/backend/vendor/'],
     collectCoverageFrom: [
         'src/**/*.ts',
         '!src/**/*.test.ts',

@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { CoreConstants } from '@/core/constants';
 import { mockSingleton } from '@/testing/utils';
 import { CoreSite } from '@classes/sites/site';
 import { CoreContentLinksDelegate } from '@features/contentlinks/services/contentlinks-delegate';
@@ -23,7 +24,7 @@ import { CoreCustomURLSchemes } from '@services/urlschemes';
 
 describe('Site Home link handlers', () => {
 
-    it('Handles links ending with /?redirect=0', async () => {
+    it('Handles links ending with /?redirect=0 when the site-home feature is enabled', async () => {
         // Arrange.
         const siteUrl = 'https://school.moodledemo.net';
         const siteId = CoreSites.createSiteID(siteUrl, 'student');
@@ -34,6 +35,7 @@ describe('Site Home link handlers', () => {
             getSiteIdsFromUrl: () => Promise.resolve([siteId]),
             getCurrentSiteId: () => siteId,
             isLoggedIn: () => true,
+            isFeatureDisabled: async () => false,
         });
 
         mockSingleton(CoreLoginHelper, { getAvailableSites: async () => [{ url: siteUrl, name: 'Example Campus' }] });
@@ -41,7 +43,7 @@ describe('Site Home link handlers', () => {
         CoreContentLinksDelegate.registerHandler(new CoreSiteHomeIndexLinkHandlerService());
 
         // Act.
-        await CoreCustomURLSchemes.handleCustomURL(`moodlemobile://link=${siteUrl}/?redirect=0`);
+        await CoreCustomURLSchemes.handleCustomURL(`${CoreConstants.CONFIG.customurlscheme}://link=${siteUrl}/?redirect=0`);
 
         // Assert.
         expect(CoreNavigator.navigateToSitePath).toHaveBeenCalledWith('/home/site', {

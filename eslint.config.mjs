@@ -397,6 +397,12 @@ export default defineConfig([
         },
     },
     {
+        files: ['src/addons/dokimos/**/*.ts'],
+        rules: {
+            'header/header': [2, 'line', [' Copyright 2026 Dokimos contributors. Licensed under the Apache License, Version 2.0.']],
+        },
+    },
+    {
         ignores: ['**/*.js', '**/.*'],
     },
 ]);

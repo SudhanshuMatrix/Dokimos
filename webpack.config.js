@@ -19,6 +19,8 @@ const { appendFileSync } = require('fs');
 module.exports = config => {
     config.optimization.minimizer.push(
         new TerserPlugin({
+            // Bound worker memory on ordinary CI runners and self-hosted build machines.
+            parallel: 2,
             terserOptions: {
                 mangle: {
                     keep_classnames: true,
