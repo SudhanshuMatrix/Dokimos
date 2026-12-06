@@ -1,0 +1,15 @@
+Dokimos
+Copyright 2026 Dokimos contributors.
+
+This product includes software developed by Moodle Pty Ltd.
+Moodle App copyright 2015–2026 Moodle Pty Ltd. and contributors.
+Upstream: https://github.com/moodlehq/moodleapp
+Base revision: 0234786399bda690503230eed7b3df7dc7ce56b0
+The mobile application is licensed under the Apache License, Version 2.0.
+Existing source notices and third-party license files are retained.
+Dokimos is an independent derivative; no Moodle trademark endorsement is implied.
+Backend Moodle plugins are separately licensed under GPL-3.0-or-later,
+as documented in backend/. MediaPipe model and library attribution is in
+cordova-plugin-dokimos/NOTICE and its model license files.
+Modifications: product identity, examination interface, native proctoring,
+encrypted recovery, Moodle extension, self-hosted deployment and build automation.

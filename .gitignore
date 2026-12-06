@@ -76,3 +76,13 @@ Thumbs.db
 
 /moodle.config.*.json
 !/moodle.config.example.json
+
+# Dokimos deployment and release secrets
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+build-signing.json
+/artifacts/
+/backend/vendor/

@@ -1,6 +1,6 @@
 {
-    "app_id": "com.moodle.moodlemobile",
-    "appname": "Moodle Mobile",
+    "app_id": "org.dokimos.exam",
+    "appname": "Dokimos",
     "versioncode": 53001,
     "versionname": "5.3.0",
     "cache_update_frequency_usually": 420000,
@@ -68,41 +68,29 @@
         "zh-tw": "正體中文"
     },
     "wsservice": "moodle_mobile_app",
-    "demo_sites": {
-        "student": {
-            "url": "https://school.moodledemo.net",
-            "username": "student",
-            "password": "moodle26"
-        },
-        "teacher": {
-            "url": "https://school.moodledemo.net",
-            "username": "teacher",
-            "password": "moodle26"
-        }
-    },
+    "demo_sites": {},
     "defaultZoomLevel": "none",
     "zoomlevels": {
         "none": 100,
         "medium": 110,
         "high": 120
     },
-    "customurlscheme": "moodlemobile",
+    "customurlscheme": "dokimos",
     "sites": [],
     "multisitesdisplay": "",
-    "sitefindersettings": {},
+    "sitefindersettings": {
+        "enable": false
+    },
     "onlyallowlistedsites": false,
     "forcedefaultlanguage": false,
-    "privacypolicy": "https://moodle.net/moodle-app-privacy/",
-    "notificoncolor": "#f98012",
+    "privacypolicy": "",
+    "notificoncolor": "#6366F1",
     "enableanalytics": false,
     "forceColorScheme": "",
-    "forceLoginLogo": false,
+    "forceLoginLogo": true,
     "showTopLogo": "hidden",
     "ioswebviewscheme": "moodleappfs",
-    "appstores": {
-        "android": "com.moodle.moodlemobile",
-        "ios": "id633359593"
-    },
+    "appstores": {},
     "wsrequestqueuelimit": 10,
     "wsrequestqueuedelay": 100,
     "calendarreminderdefaultvalue": 3600,
@@ -111,7 +99,7 @@
         "long": 3500,
         "sticky": 0
     },
-    "disableTokenFile": false,
+    "disableTokenFile": true,
     "iconsPrefixes": {
         "font-awesome": {
             "brands": [
@@ -136,5 +124,6 @@
     },
     "clearIABSessionWhenAutoLogin": "android",
     "collapsibleItemsExpanded": false,
-    "checkUserAge": true
+    "checkUserAge": true,
+    "disabledFeatures": "CoreMainMenuDelegate_CoreHome,CoreMainMenuDelegate_CoreCourses,CoreMainMenuDelegate_AddonCalendar,CoreMainMenuDelegate_AddonMessages,CoreMainMenuDelegate_AddonNotifications,CoreMainMenuDelegate_AddonPrivateFiles,CoreMainMenuDelegate_AddonBlog,CoreMainMenuDelegate_CoreSiteHome,CoreMainMenuDelegate_CoreGrades"
 }

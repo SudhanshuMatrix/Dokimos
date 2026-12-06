@@ -1,7 +1,7 @@
 {
-    "name": "moodlemobile",
+    "name": "dokimos",
     "version": "5.3.0",
-    "description": "The official app for Moodle.",
+    "description": "Dokimos \u2014 Knowledge put to the test. Self-hosted Android examinations powered by Moodle.",
     "author": {
         "name": "Moodle Pty Ltd.",
         "email": "mobile@moodle.com"
@@ -38,10 +38,11 @@
         "ionic:serve:before": "gulp",
         "ionic:serve": "cross-env-shell ./scripts/serve.sh",
         "ionic:build:before": "gulp",
-        "postinstall": "patch-package && cd cordova-plugin-moodleapp && npm install && (git config core.hooksPath .githooks || true)",
+        "postinstall": "patch-package && npm ci --prefix cordova-plugin-moodleapp && (git config core.hooksPath .githooks || true)",
         "lang:update-langpacks": "./scripts/update_langpacks.sh",
         "lang:detect-langpacks": "./scripts/update_langpacks.sh detect",
-        "lang:create-langindex": "./scripts/create_langindex.sh"
+        "lang:create-langindex": "./scripts/create_langindex.sh",
+        "typecheck": "tsc --noEmit -p tsconfig.app.json"
     },
     "dependencies": {
         "@angular/animations": "20.3.31",
@@ -200,16 +201,11 @@
             "@moodlehq/cordova-plugin-qrscanner": {},
             "@moodlehq/cordova-plugin-statusbar": {},
             "@moodlehq/cordova-plugin-zip": {},
-            "@moodlehq/phonegap-plugin-push": {
-                "ANDROIDX_CORE_VERSION": "1.6.+",
-                "FCM_VERSION": "23.+",
-                "IOS_FIREBASE_MESSAGING_VERSION": "~> 10.23.0"
-            },
             "@totalpave/cordova-plugin-insets": {},
             "cordova-clipboard": {},
             "cordova-plugin-badge": {},
             "cordova-plugin-customurlscheme": {
-                "URL_SCHEME": "moodlemobile",
+                "URL_SCHEME": "dokimos",
                 "ANDROID_SCHEME": " ",
                 "ANDROID_HOST": " ",
                 "ANDROID_PATHPREFIX": "/"
@@ -231,5 +227,6 @@
             "cordova-sqlite-storage": {},
             "nl.kingsquare.cordova.background-audio": {}
         }
-    }
+    },
+    "private": true
 }
