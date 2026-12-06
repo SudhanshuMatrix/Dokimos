@@ -24,5 +24,29 @@
     "JDK 17, Gradle and Android SDK are unavailable.",
     "No new APK or Android device launch was verified locally."
   ],
-  "hosted_build": "See the Dokimos Android workflow on GitHub for the current commit's build status."
+  "hosted_build": {
+    "commit": "e5c9a43d421e6acec91ad8b0d469df6d79f9f7af",
+    "run": "https://github.com/SudhanshuMatrix/Dokimos/actions/runs/47627875707",
+    "build_job": "success",
+    "validation": "dependency installation, lint, typecheck, automated tests, production web/native bridge, JavaScript compatibility, Cordova preparation, debug APK build and packaged asset gate passed",
+    "debug_apk_artifact": "https://github.com/SudhanshuMatrix/Dokimos/actions/runs/47627875707/artifacts/15978118972",
+    "checksums_artifact": "https://github.com/SudhanshuMatrix/Dokimos/actions/runs/47627875707/artifacts/15978621618",
+    "launch_smoke": {
+      "api24": "APK installation succeeded; first launch timed out after approximately 10 seconds",
+      "api36": "APK installation succeeded; first launch timed out after approximately 12 seconds"
+    },
+    "workflow_result": "failure due to launch timeouts; APK build job succeeded; no successful launch or rendered UI acceptance claimed"
+  },
+  "backend_verification": {
+    "commit": "9e723104dc43d4a57e6bf0de16a4ee7a88eee015",
+    "run": "https://github.com/SudhanshuMatrix/Dokimos/actions/runs/47628608133",
+    "result": "success",
+    "php82": "52 tests, 134 assertions passed",
+    "php83": "52 tests, 134 assertions passed",
+    "deployment": "image build, PostgreSQL/Moodle installation, cron startup and HTTP health endpoint passed",
+    "health": {
+      "status": "ok",
+      "service": "dokimos"
+    }
+  }
 }
