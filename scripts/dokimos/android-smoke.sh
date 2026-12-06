@@ -27,12 +27,16 @@ adb shell pidof "$package"
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
 sleep 3
-adb shell pidof "$package"
+app_pid="$(adb shell pidof "$package" | tr -d '\r' | awk '{print $1}')"
+test -n "$app_pid"
 adb logcat -d > "$results/logcat.txt"
-if grep -E 'FATAL EXCEPTION|Fatal signal|Force finishing activity.*org\.dokimos\.exam' "$results/logcat.txt"; then
+adb logcat -d --pid="$app_pid" > "$results/app-logcat.txt"
+if grep -E 'FATAL EXCEPTION|Fatal signal|Force finishing activity.*org\.dokimos\.exam' "$results/app-logcat.txt"; then
     echo 'A native crash was detected during the launch smoke test.' >&2
     exit 1
 fi
 adb exec-out screencap -p > "$results/launched.png"
+adb shell uiautomator dump /sdcard/dokimos-smoke-ui.xml
+adb pull /sdcard/dokimos-smoke-ui.xml "$results/ui.xml"
 adb shell settings put system user_rotation 0
 echo 'Dokimos installed, launched, and survived a display rotation.'

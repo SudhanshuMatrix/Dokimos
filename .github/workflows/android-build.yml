@@ -59,6 +59,7 @@ jobs:
           packages: platform-tools platforms;android-${{ steps.toolchain.outputs.android-api }} build-tools;${{ steps.toolchain.outputs.android-build-tools }}
       - name: Generate app assets and lint
         run: |
+          npm run translations
           npm exec --offline -- gulp
           npm run lint -- --quiet
           npm run lint --prefix cordova-plugin-moodleapp

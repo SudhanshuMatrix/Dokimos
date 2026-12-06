@@ -38,6 +38,7 @@ Run from the repository root:
 npm ci --no-audit
 npm ci --no-audit --prefix cordova-plugin-moodleapp
 node scripts/dokimos/toolchain.mjs
+npm run translations
 npm exec --offline -- gulp
 npm run lint -- --quiet
 npm run lint --prefix cordova-plugin-moodleapp
@@ -54,7 +55,7 @@ node scripts/dokimos/artifacts.mjs
 
 `npm ci` must use the committed lockfiles. Do not replace it with unpinned dependency updates to fix build errors. The prepare helper invokes the installed Cordova CLI and adds `android@15.0.0` from the installed package. It checks an already generated platform's version and refuses a mismatched platform. A clean clone needs no generated `platforms/` directory committed to Git.
 
-The main web build runs the upstream Gulp asset-generation hook. The separate native bridge build generates `cordova-plugin-moodleapp/www/index.js`. Cordova then copies the web assets and installs the plugins declared by this repository.
+The source repository does not include non-English translation packs. `npm run translations` retrieves the pinned official Moodle pack revision before tests and asset generation. The main web build runs the upstream Gulp asset-generation hook. The separate native bridge build generates `cordova-plugin-moodleapp/www/index.js`. Cordova then copies the web assets and installs the plugins declared by this repository.
 
 Outputs:
 
@@ -100,6 +101,8 @@ Set `DOKIMOS_BUILD_AAB=false` to omit the App Bundle. The signing helper writes 
 - Tags beginning with `v`.
 
 It uses Ubuntu 24.04, SHA-pinned actions, npm and Gradle caches, both lockfiles, lint, TypeScript checks, Jest, native policy tests, a production web build, Cordova preparation and a debug APK. On non-PR runs, all four signing secrets enable signed release artifacts; no secrets produce debug only, and a partially configured secret set fails with a clear message.
+
+This pipeline replaces the upstream `testing.yml`, whose fixed Moodle translation-index and dependency-count gates are specific to the upstream product. The inherited full-LMS Behat acceptance workflow remains available for manual compatibility investigations; it is not a Dokimos PR gate. Its expected navigation and fixtures must be adapted before treating it as Dokimos acceptance coverage.
 
 The next job installs and launches the debug APK on API 24 / Nexus 5 and API 36 / Pixel Tablet emulators. It checks launcher resolution, Android launch status, process survival and rotation, then preserves a screenshot and logcat. These are launch smoke tests. They do not replace camera, permission, accessibility, offline interruption, Moodle integration or examination integrity tests on real devices.
 
