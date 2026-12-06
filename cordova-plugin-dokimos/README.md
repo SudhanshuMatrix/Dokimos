@@ -16,7 +16,11 @@ const unsubscribe = native.subscribe(event => {
     // Persist flags through the backend. Acknowledge only after successful receipt.
     // `status` is ephemeral and must not be treated as an accusation.
 });
-await native.start({ sessionId: `${siteId}:${serverSession.id}`, proctoring: true });
+await native.start({
+    sessionId: `${siteId}:${serverSession.id}`,
+    serverTimeMs: serverSession.servertime * 1000,
+    proctoring: true
+});
 // After submission or leaving the examination:
 await native.stop();
 await unsubscribe();
@@ -45,7 +49,9 @@ removes only explicit acknowledged IDs. The queue keeps at most 5,000 events and
 retains unacknowledged events for up to seven days. Full storage generates a
 `storage_error` event so the app can pause and ask for assistance, not silently
 claim events were saved. Event IDs are UUIDs; the server should deduplicate them.
-Device event timestamps are observations, not authoritative examination times.
+Event timestamps advance from the authenticated `serverTimeMs` anchor using the
+Android monotonic clock. They remain client assertions; backend receipt and
+examination deadlines are authoritative.
 
 ## Validation
 

@@ -15,10 +15,10 @@ public final class ProctoringState {
     private long lastSample = -1;
 
     public ProctoringState(long absence, long multiple, long head, long obstruction, long cooldown) {
-        thresholds.put("face_absent", valid(absence, 1000, 120000));
-        thresholds.put("multiple_faces", valid(multiple, 1000, 120000));
-        thresholds.put("head_deviation", valid(head, 1000, 120000));
-        thresholds.put("camera_obstructed", valid(obstruction, 1000, 120000));
+        thresholds.put("face_absent", valid(absence, 1000, 300000));
+        thresholds.put("multiple_faces", valid(multiple, 1000, 300000));
+        thresholds.put("head_deviation", valid(head, 1000, 300000));
+        thresholds.put("camera_obstructed", valid(obstruction, 1000, 300000));
         this.cooldown = valid(cooldown, 1000, 600000);
     }
 

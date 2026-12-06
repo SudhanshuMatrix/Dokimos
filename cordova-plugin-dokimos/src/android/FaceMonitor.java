@@ -54,6 +54,9 @@ final class FaceMonitor {
     private long lastFrame;
     private int sensorOrientation;
     private boolean firstObservation;
+    private boolean cameraOpening;
+    private Runnable closeCallback;
+    private boolean closeDelivered;
 
     FaceMonitor(Activity activity, Listener listener) {
         this.activity = activity;
@@ -103,22 +106,29 @@ final class FaceMonitor {
                 if (activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                     throw new SecurityException("Camera permission was revoked");
                 }
+                cameraOpening = true;
                 manager.openCamera(front, new CameraDevice.StateCallback() {
                     @Override public void onOpened(CameraDevice device) {
+                        cameraOpening = false;
                         if (closed) { device.close(); return; }
                         camera = device;
                         configure(size);
                     }
+                    @Override public void onClosed(CameraDevice device) { if (closed) { finishClosed(); } }
                     @Override public void onDisconnected(CameraDevice device) {
+                        cameraOpening = false;
                         device.close(); fail("CAMERA_DISCONNECTED", "The front camera disconnected");
                     }
                     @Override public void onError(CameraDevice device, int error) {
+                        cameraOpening = false;
                         device.close(); fail("CAMERA_UNAVAILABLE", "The front camera cannot be opened (" + error + ")");
                     }
                 }, handler);
             } catch (SecurityException error) {
+                cameraOpening = false;
                 fail("PERMISSION_DENIED", "Camera permission is required for this examination");
             } catch (Exception error) {
+                cameraOpening = false;
                 fail("CAMERA_INITIALIZATION_FAILED", "Camera or bundled face detector could not initialize");
             }
         });
@@ -257,16 +267,32 @@ final class FaceMonitor {
         close();
     }
 
-    void close() {
-        if (closed) { return; }
+    void close() { close(null); }
+
+    /** A photo capture may request completion only after Camera2 confirms hardware release. */
+    synchronized void close(Runnable completion) {
+        if (closed) {
+            if (completion != null && closeDelivered) { activity.runOnUiThread(completion); }
+            else if (completion != null) { closeCallback = completion; }
+            return;
+        }
         closed = true;
+        closeCallback = completion;
         handler.post(() -> {
+            boolean waitingForCamera = camera != null || cameraOpening;
             if (session != null) { session.close(); session = null; }
             if (camera != null) { camera.close(); camera = null; }
             if (reader != null) { reader.close(); reader = null; }
             if (previewSurface != null) { previewSurface.release(); previewSurface = null; }
             if (detector != null) { detector.close(); detector = null; }
-            thread.quitSafely();
+            if (!waitingForCamera) { finishClosed(); }
         });
+    }
+
+    private synchronized void finishClosed() {
+        if (closeDelivered) { return; }
+        closeDelivered = true;
+        if (closeCallback != null) { activity.runOnUiThread(closeCallback); closeCallback = null; }
+        thread.quitSafely();
     }
 }

@@ -51,6 +51,7 @@ public final class DokimosPlugin extends CordovaPlugin {
     private ProctoringState state;
     private volatile String sessionId = "";
     private volatile long beganAt;
+    private volatile long timestampAnchor;
     private volatile boolean active;
     private boolean proctoring;
     private boolean cameraReady;
@@ -88,7 +89,7 @@ public final class DokimosPlugin extends CordovaPlugin {
                 main.post(() -> start(options, callback));
                 return true;
             case "stop":
-                main.post(() -> { stop(); callback.success(); });
+                main.post(() -> stop(callback::success));
                 return true;
             case "setPreview":
                 JSONObject rectangle = args.getJSONObject(0);
@@ -101,9 +102,8 @@ public final class DokimosPlugin extends CordovaPlugin {
                 main.post(() -> {
                     if (!active || !proctoring) { fail(callback, "NO_ACTIVE_CAMERA", "No proctored examination is active"); return; }
                     photoPaused = true;
-                    closeCamera();
+                    closeCamera(callback::success);
                     emit("camera_paused", object("reason", "answer_photo"), true);
-                    callback.success();
                 });
                 return true;
             case "resumeCamera":
@@ -141,7 +141,11 @@ public final class DokimosPlugin extends CordovaPlugin {
         try {
             if (store == null) { throw new IllegalStateException("Encrypted storage unavailable"); }
             if (action.equals("pendingEvents")) {
-                synchronized (eventsLock) { callback.success(readEvents()); }
+                synchronized (eventsLock) {
+                    JSONArray events = readEvents();
+                    for (int i = 0; i < events.length(); i++) { events.getJSONObject(i).remove("_queuedAt"); }
+                    callback.success(events);
+                }
                 return;
             }
             if (action.equals("acknowledgeEvents")) {
@@ -232,6 +236,10 @@ public final class DokimosPlugin extends CordovaPlugin {
             if (previewRect != null) { validateRect(previewRect); }
             sessionId = requestedId;
             beganAt = SystemClock.elapsedRealtime();
+            timestampAnchor = options.optLong("serverTimeMs", System.currentTimeMillis());
+            if (timestampAnchor < 946684800000L || timestampAnchor > 4102444800000L) {
+                throw new IllegalArgumentException("Invalid server time anchor");
+            }
             lastStatus = 0;
             proctoring = wantsCamera;
             photoPaused = false;
@@ -241,7 +249,7 @@ public final class DokimosPlugin extends CordovaPlugin {
             applySecurity(options.optBoolean("secureScreen", true));
             kiosk = wantsKiosk;
             if (kiosk) { cordova.getActivity().startLockTask(); }
-            clearClipboard();
+            if (options.optBoolean("blockClipboard", true)) { clearClipboard(); }
             lastSplitScreen = false;
             main.post(splitScreenCheck);
             if (proctoring) { openPreview(); }
@@ -360,6 +368,7 @@ public final class DokimosPlugin extends CordovaPlugin {
         if (!active || photoPaused || activityPaused || run != generation || monitor != null) { return; }
         final String monitoredSession = sessionId;
         final long monitoringBegan = beganAt;
+        final long monitoringTimestamp = timestampAnchor;
         final ProctoringState monitoringState = state;
         final double rollLimit = maxRollDegrees;
         final double offsetLimit = maxNoseOffset;
@@ -392,9 +401,9 @@ public final class DokimosPlugin extends CordovaPlugin {
                 JSONObject details = object("faceCount", faces, "rollDegrees", roll, "noseOffset", noseOffset,
                         "obstructed", obstructed, "luminance", luminance);
                 for (String flag : monitoringState.observe(now, faces, Math.abs(roll) > rollLimit || noseOffset > offsetLimit, obstructed)) {
-                    emit(flag, details, true, monitoredSession, monitoringBegan);
+                    emit(flag, details, true, monitoredSession, monitoringBegan, monitoringTimestamp);
                 }
-                if (now - lastStatus >= 1000) { lastStatus = now; emit("status", details, false, monitoredSession, monitoringBegan); }
+                if (now - lastStatus >= 1000) { lastStatus = now; emit("status", details, false, monitoredSession, monitoringBegan, monitoringTimestamp); }
             }
             @Override public void onError(String code, String message) {
                 main.post(() -> { if (run == generation) { cameraFailure(code, message); } });
@@ -415,10 +424,16 @@ public final class DokimosPlugin extends CordovaPlugin {
         if (resumeCallback != null) { fail(resumeCallback, code, message); resumeCallback = null; }
     }
 
-    private void closeCamera() {
+    private void closeCamera() { closeCamera(null); }
+
+    private void closeCamera(Runnable completion) {
         cameraReady = false;
         generation++;
-        if (monitor != null) { monitor.close(); monitor = null; }
+        if (monitor != null) {
+            FaceMonitor previous = monitor;
+            monitor = null;
+            previous.close(completion);
+        } else if (completion != null) { completion.run(); }
         if (state != null) { state.pause(); }
         if (preview != null) {
             preview.setSurfaceTextureListener(null);
@@ -428,10 +443,12 @@ public final class DokimosPlugin extends CordovaPlugin {
         }
     }
 
-    private void stop() {
+    private void stop() { stop(null); }
+
+    private void stop(Runnable completion) {
         boolean wasActive = active;
         active = false;
-        closeCamera();
+        closeCamera(completion == null ? null : () -> main.post(completion));
         main.removeCallbacks(splitScreenCheck);
         if (kiosk) { try { cordova.getActivity().stopLockTask(); } catch (Exception ignored) { } kiosk = false; }
         if (wasActive) {
@@ -471,34 +488,38 @@ public final class DokimosPlugin extends CordovaPlugin {
         long oldest = System.currentTimeMillis() - EVENT_RETENTION_MS;
         for (int i = 0; i < original.length(); i++) {
             JSONObject event = original.getJSONObject(i);
-            if (event.optLong("timestamp") >= oldest) { retained.put(event); }
+            if (event.optLong("_queuedAt", event.optLong("timestamp")) >= oldest) { retained.put(event); }
         }
         if (retained.length() != original.length()) { store.put(EVENTS_KEY, retained.toString()); }
         return retained;
     }
 
     private void emit(String type, JSONObject details, boolean persist) {
-        emit(type, details, persist, sessionId, beganAt);
+        emit(type, details, persist, sessionId, beganAt, timestampAnchor);
     }
 
-    private void emit(String type, JSONObject details, boolean persist, String eventSession, long eventBegan) {
+    private void emit(String type, JSONObject details, boolean persist, String eventSession, long eventBegan, long eventTimestamp) {
         JSONObject event = object("id", UUID.randomUUID().toString(), "sessionId", eventSession, "type", type,
-                "timestamp", System.currentTimeMillis(), "elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - eventBegan), "details", details);
+                "timestamp", eventTimestamp + Math.max(0, SystemClock.elapsedRealtime() - eventBegan),
+                "elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - eventBegan), "details", details);
         if (persist) {
             try {
                 synchronized (eventsLock) {
                     if (store == null) { throw new IllegalStateException("Encrypted storage unavailable"); }
                     JSONArray events = readEvents();
                     if (events.length() >= 5000) { throw new IllegalStateException("Pending event queue is full"); }
+                    event.put("_queuedAt", System.currentTimeMillis());
                     events.put(event);
                     store.put(EVENTS_KEY, events.toString());
                 }
             } catch (Exception error) {
                 event = object("id", UUID.randomUUID().toString(), "sessionId", eventSession, "type", "storage_error",
-                        "timestamp", System.currentTimeMillis(), "elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - eventBegan),
+                        "timestamp", eventTimestamp + Math.max(0, SystemClock.elapsedRealtime() - eventBegan),
+                "elapsedMs", Math.max(0, SystemClock.elapsedRealtime() - eventBegan),
                         "details", object("code", "EVENT_STORAGE_FAILED", "message", "Monitoring events could not be saved; synchronize or contact the examiner"));
             }
         }
+        event.remove("_queuedAt");
         CallbackContext subscriber = eventCallback;
         if (subscriber != null) {
             PluginResult result = new PluginResult(PluginResult.Status.OK, event);

@@ -56,7 +56,10 @@ which other application was opened or distinguish every interruption cause.
    submitted as evidence for a real attempt; acknowledge them locally after use.
 4. For an examination, use `${siteId}:${serverSession.id}` as the native session ID.
    `start()` resolves only after a real inference, not after merely opening a
-   permission dialog. Policy comes from the Moodle extension.
+   permission dialog. Policy comes from the Moodle extension. The app supplies
+   authenticated `serverTimeMs`, and native event timestamps advance from that
+   anchor with Android monotonic time, so changing the device wall clock does not
+   shift an event between upload retries.
 5. `FLAG_SECURE` restricts screenshots and recordings of the app window. The
    plugin requests immersive full-screen mode, keeps the screen awake and clears
    the app-accessible clipboard on entry. The examination WebView handles

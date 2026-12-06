@@ -5,7 +5,7 @@ export interface ProctoringEvent {
     id: string;
     sessionId: string;
     type: ProctoringEventType;
-    /** Device UTC milliseconds; backend also records its receipt time. */
+    /** Server-anchored UTC milliseconds when serverTimeMs is provided; backend records receipt time. */
     timestamp: number;
     /** Android monotonic milliseconds since monitoring began. */
     elapsedMs: number;
@@ -15,8 +15,11 @@ export interface PreviewRect { x: number; y: number; width: number; height: numb
 export interface StartOptions {
     /** Namespace by site and server session, e.g. `${siteId}:${session.id}`. */
     sessionId: string;
+    /** Authenticated Moodle UTC milliseconds, anchored to the native monotonic clock. */
+    serverTimeMs?: number;
     proctoring?: boolean;
     secureScreen?: boolean;
+    blockClipboard?: boolean;
     kiosk?: boolean;
     thresholds?: Partial<Record<'absenceMs' | 'multipleFacesMs' | 'headDeviationMs' | 'obstructionMs' | 'cooldownMs'
         | 'maxRollDegrees' | 'maxNoseOffset', number>>;
