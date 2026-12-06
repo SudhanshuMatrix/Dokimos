@@ -34,7 +34,8 @@ jobs:
           docker compose run --rm setup
       - name: Verify the running deployment health endpoint
         run: |
-          docker compose up -d --wait --wait-timeout 180 moodle web cron
+          docker compose up -d --wait --wait-timeout 180 moodle web
+          docker compose up -d cron
           curl --fail --show-error http://localhost:8080/local/dokimos/health.php
       - name: Remove this job's ephemeral deployment
         if: always()
