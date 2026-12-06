@@ -27,9 +27,14 @@ if (!existsSync('platforms/android')) {
     // Resolve the exact platform from npm ci, without altering package.json or its lockfile.
     run('platform', 'add', `android@${expected}`, '--nosave');
 } else {
-    const actual = execFileSync(process.execPath, ['platforms/android/cordova/version'], { encoding: 'utf8' }).trim();
-    if (actual !== expected) {
-        throw new Error(`Android platform ${actual} differs from lockfile version ${expected}. Remove platforms/android and prepare again.`);
+    // Cordova 15's generated Api.js delegates to node_modules, so `cordova/version`
+    // alone reports the new package version even when native templates are stale.
+    const nativeVersion = readFileSync('platforms/android/CordovaLib/src/org/apache/cordova/CordovaWebView.java', 'utf8')
+        .match(/\bCORDOVA_VERSION\s*=\s*"([^"]+)"/)?.[1];
+    const bridgeVersion = readFileSync('platforms/android/platform_www/cordova.js', 'utf8')
+        .match(/\bPLATFORM_VERSION_BUILD_LABEL\s*=\s*'([^']+)'/)?.[1];
+    if (nativeVersion !== expected || bridgeVersion !== expected) {
+        throw new Error(`Generated Android platform differs from lockfile version ${expected}. Recreate platforms/android and plugins.`);
     }
 }
 run('prepare', 'android');
