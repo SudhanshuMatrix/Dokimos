@@ -51,6 +51,7 @@ npm run build:prod
 npm run prod --prefix cordova-plugin-moodleapp
 node scripts/dokimos/prepare-android.mjs
 npm exec --offline -- cordova build android --debug -- --packageType=apk
+node scripts/dokimos/verify-apk-assets.mjs
 node scripts/dokimos/artifacts.mjs
 ```
 

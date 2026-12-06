@@ -36,27 +36,30 @@ The mobile tests run against the actual fork, and backend tests run against a se
 
 | Check | Observed result |
 | --- | --- |
-| Full application Jest suite | 60 suites passed; 394 tests passed; 3 inherited TODO tests |
+| Full application Jest suite | 61 suites passed; 401 tests passed; 3 inherited TODO tests |
 | Application ESLint | Passed with zero errors (`npm run lint -- --quiet`) |
 | TypeScript | Passed (`npm run typecheck`) |
 | Development Angular web compilation | Passed, including new route and component templates |
-| Native Java compilation and APK packaging | Successful baseline build; final artifact details are recorded below after packaging |
+| Production Angular web compilation | Passed with final examination integration; upstream production configuration requires native Cordova providers and is not a standalone desktop-browser deployment |
+| Bundled JavaScript compatibility | ES-Check and the inherited static-initialization-block guard passed |
+| Native Java compilation and APK packaging | Clean Cordova regeneration and build passed; 52 Gradle tasks executed; all five Dokimos classes present in DEX |
+| APK contents, signing and alignment | Valid v2 debug signature; correct app ID/label/SDK; bundled model and legal files match source; model uncompressed; eight native libraries and ZIP alignment satisfy 16 KiB checks |
 | Native plugin bridge tests | 5 passed |
 | Native proctor-state tests | 12 Java assertions passed |
 | Encrypted-store index tests | 9 Java assertions passed |
-| Android build helper tests | 5 passed |
+| Android build and packaged-asset helper tests | 10 passed, including rejection of missing, altered or compressed models and missing attribution |
 | Android workflow static analysis | `actionlint` passed |
 | Moodle integration tests | 52 tests and 134 assertions passed against real Moodle/PostgreSQL, including interrupted-binding and grant-expiry regressions |
 | Moodle HTTP checks | Real student token issuance, site information, custom service exposure and protected/unprotected policies verified |
 | Responsive/theme/browser protection checks | Phone and tablet viewports, upcoming filter, actual system dark-mode setting and explicit native-only protection gate passed with no JavaScript page errors |
-| Student browser acceptance | Actual login, enrolled dashboard, instructions, MCQ/short answer/Essay editing, PNG upload, final submission and review passed without JavaScript page errors |
-| Persisted submission | Real Moodle REST review confirms a finished four-question attempt, three correct automatic grades, saved Essay text and PNG attachment, and Essay awaiting manual grading |
+| Student browser acceptance | Final-source development build: actual login, enrolled dashboard, instructions, MCQ/short answer/Essay editing, PNG upload, final submission and review passed without JavaScript page errors; all production web assets preserved |
+| Persisted submission | Independent Moodle REST readback of final attempt 2 confirms a finished four-question attempt, three correct automatic grades, saved Essay text and PNG attachment, and Essay awaiting manual grading |
 | Examiner/administrator browser acceptance | Management workspace, capability checks, review page and actual CSV/PDF downloads passed; student management access denied. Browser advisory reports contained headers only because this synthetic fixture has no native proctoring session |
 | PHP/XML/schema checks | PHP sources parse; plugin XMLDB schema installed successfully on PostgreSQL |
 | Android installation/launch | **Unverified.** Software-only emulator attempts did not yield a usable boot; no physical device is connected |
 | Android API/screen-size matrix | CI jobs configured for API 24 phone and API 36 tablet; not executed in this workspace |
 
-The application tests cover monotonic deadlines, local journal recovery, stale acknowledgement protection, bounded retries, encrypted-cache isolation, transport restrictions, native permission/runtime failure handling, background events and evidence acknowledgement. Account-switch tests cover answer preparation, encrypted staging, server-response cleanup and preservation of a newer monitoring session. Recovery tests exercise real Ionic inputs and the rich-text editor/FormControl, cancellation and page/account isolation, retry after native startup failure, and exactly one deadline submission after asynchronous restoration settles. Moodle tests cover authorization and group isolation, protected core API access, deadline processing, duplicate-event ingestion, privacy/retention, grading and actual draft-file-to-Essay answer persistence. They do not establish model accuracy or replace full examination trials on hardware.
+The application tests cover monotonic deadlines, local journal recovery, stale acknowledgement protection, bounded retries, encrypted-cache isolation, transport restrictions, native permission/runtime failure handling, background events and evidence acknowledgement. Account-switch tests cover answer preparation, encrypted staging, server-response cleanup and preservation of a newer monitoring session. Recovery tests exercise real Ionic inputs and the rich-text editor/FormControl, cancellation and page/account isolation, retry after native startup failure, and exactly one deadline submission after asynchronous restoration settles. Moodle tests cover authorization and group isolation, protected core API access, deadline processing, duplicate-event ingestion, privacy/retention, grading and actual draft-file-to-Essay answer persistence. They do not establish model accuracy or replace full examination trials on hardware. The production build intentionally excludes upstream browser adapters for SQLite/storage; serving its `www/` folder directly in desktop Chromium fails native-provider bootstrap. Browser acceptance uses the documented development configuration, while actual production APK rendering remains a device acceptance requirement.
 
 Safe browser/API acceptance summaries are included in [`verification/`](verification/). Screenshots and their evidence boundaries are documented in [`screenshots/README.md`](screenshots/README.md).
 
@@ -64,8 +67,16 @@ Safe browser/API acceptance summaries are included in [`verification/`](verifica
 
 The standard output directory is `dist/android/`. The build helper copies only files that were actually generated and calculates `SHA256SUMS.txt` over those files.
 
-- `Dokimos-debug.apk`: development build, application ID `org.dokimos.exam`.
+- `Dokimos-debug.apk`: development-signed build, application ID `org.dokimos.exam`, version `5.3.0` / code `53001`; **73,736,671 bytes (70.32 MiB)**.
 - `Dokimos-release.apk` and `Dokimos-release.aab`: produced only when the owner's four Android signing secrets are supplied. They are not represented by an unsigned or renamed debug file.
+
+The generated debug APK has SHA-256:
+
+```text
+8febaa5766592db890c704d198aef6c08a59208561fdf05deb07d0b505039afe
+```
+
+No signed release APK or AAB was generated because release-signing credentials were not supplied. The face model, its notice, Apache license and model card are embedded in the APK. The new packaged-asset gate checks the archive itself; it caught and prevented delivery of an earlier model-path defect that Java compilation alone did not reveal.
 
 The original Cordova debug output is `platforms/android/app/build/outputs/apk/debug/app-debug.apk`. Generated native projects, caches, dependencies, keystores and private test credentials are excluded from the source deliverable.
 

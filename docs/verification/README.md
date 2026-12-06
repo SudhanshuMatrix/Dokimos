@@ -4,6 +4,8 @@ These summaries were recorded on 6 December 2026 against an isolated, actual Moo
 
 | File | Evidence |
 | --- | --- |
+| `android-apk.json` | Actual clean-build artifact identity, signature, model/native contents, hashes, alignment and explicit runtime-validation limits |
+| `production-www-preservation.json` | All 4,008 production web files unchanged while the final-source development-browser acceptance ran |
 | `student-ui-report.json` | Phone/tablet browser layout, upcoming filtering, capability-derived navigation, system dark mode, and the explicit native-only protected-exam gate |
 | `student-submission-report.json` | Independent REST readback of a finished four-question attempt with three correct automatic answers, saved Essay text and PNG attachment, and Essay awaiting manual grading |
 | `management-ui-report.json` | Actual examiner/admin pages, denied student review access, and valid CSV/PDF downloads |

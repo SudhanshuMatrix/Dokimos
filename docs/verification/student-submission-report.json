@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "attemptid": 1,
+  "attemptid": 2,
   "state": "finished",
   "automatic_questions": 3,
   "automatic_states": [
@@ -12,5 +12,12 @@
   "essay_text_persisted": true,
   "png_attachment_persisted": true,
   "question_count": 4,
-  "environment": "Actual Moodle 4.5/PostgreSQL with synthetic accounts; development-browser interface"
+  "environment": "Actual Moodle 4.5/PostgreSQL with synthetic accounts; development-browser interface",
+  "scope": "Final application source, supported development browser build, actual Moodle REST and PostgreSQL; no mocked examination APIs.",
+  "ui_build": "/tmp/dokimos-ui-build",
+  "browser_title": "Dokimos \u2014 Knowledge put to the test.",
+  "uncaught_javascript_errors": 0,
+  "production_www_unchanged": true,
+  "production_www_tree_sha256": "9e8e5f065d3b663ebb78edf6709c64180496669f1d911ebf8c427fda15813fd1",
+  "native_production_bundle_tested_in_browser": false
 }

@@ -1,0 +1,102 @@
+{
+  "verified_on": "2026-12-06",
+  "source_commit": "614caa168a746691fc034562eb308117b6726b6c",
+  "artifact": "dist/android/Dokimos-debug.apk",
+  "checksums": "dist/android/SHA256SUMS.txt",
+  "bytes": 73736671,
+  "sha256": "8febaa5766592db890c704d198aef6c08a59208561fdf05deb07d0b505039afe",
+  "application_id": "org.dokimos.exam",
+  "application_label": "Dokimos",
+  "launcher": "org.dokimos.exam.MainActivity",
+  "version_name": "5.3.0",
+  "version_code": 53001,
+  "android_sdk": {
+    "minimum": 24,
+    "target": 36,
+    "compile": 36,
+    "build_tools": "36.0.0"
+  },
+  "signing": "debug",
+  "signature_verified": true,
+  "verified_signature_schemes": [
+    "v2"
+  ],
+  "install_launch_verified": false,
+  "camera_inference_on_device_verified": false,
+  "device_validation_limitation": "No physical device was connected. The software emulator did not complete boot; installation, launch and real camera behavior remain unverified.",
+  "release_apk_generated": false,
+  "release_bundle_generated": false,
+  "release_signing_limitation": "Release signing credentials were not supplied.",
+  "build": {
+    "framework": "Cordova",
+    "cordova_android": "15.0.0",
+    "java": "17",
+    "gradle": "8.14.2",
+    "android_gradle_plugin": "8.10.1",
+    "clean_source_regeneration": true,
+    "generated_only_fixes": false,
+    "gradle_tasks_executed": 52,
+    "package_config_files_unchanged": true
+  },
+  "manifest": {
+    "camera_permission_present": true,
+    "camera_hardware_optional": true,
+    "allow_backup": false,
+    "network_security_config_present": true
+  },
+  "packaged_native_assets": [
+    {
+      "path": "assets/dokimos/blaze_face_short_range.tflite",
+      "sha256": "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f",
+      "matches_source": true
+    },
+    {
+      "path": "assets/dokimos/NOTICE.md",
+      "sha256": "3e9e84158f94e136b50230fcca7d9165d8e87ad19229c3558740e9bb15bffd73",
+      "matches_source": true
+    },
+    {
+      "path": "assets/dokimos/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "matches_source": true
+    },
+    {
+      "path": "assets/dokimos/MODEL_CARD.pdf",
+      "sha256": "cd335c06fc0de7807cd815a0777a697932598bcdb28fa98adaaabf847485f758",
+      "matches_source": true
+    }
+  ],
+  "model": {
+    "bytes": 229746,
+    "sha256": "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f",
+    "compression": "stored",
+    "zip_compression_method": 0,
+    "matches_source": true
+  },
+  "native_bridge_matches_source": true,
+  "dokimos_classes_verified_in_dex": [
+    "DokimosPlugin",
+    "FaceMonitor",
+    "EncryptedStore",
+    "IndexedRecords",
+    "ProctoringState"
+  ],
+  "native_library_count": 8,
+  "native_library_load_alignment_bytes": 16384,
+  "native_library_load_alignment_checked_for_all_libraries": true,
+  "native_abis": [
+    "arm64-v8a",
+    "armeabi-v7a",
+    "x86",
+    "x86_64"
+  ],
+  "zipalign_16_kib_passed": true,
+  "checks": {
+    "build_helper_tests_passed": 10,
+    "bundled_javascript_es2022_files_checked": 597,
+    "static_initialization_block_guard_passed": true,
+    "android_workflow_actionlint_passed": true
+  },
+  "github_actions_workflow_executed": false,
+  "acceptance_scope": "Compilation, package contents, signing and alignment checks are complete. This record does not establish production acceptance or device runtime compatibility."
+}

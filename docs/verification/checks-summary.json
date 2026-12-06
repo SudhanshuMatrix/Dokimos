@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-06",
+  "classification": "engineering preview",
+  "mobile_tests": {
+    "suites_passed": 61,
+    "tests_passed": 401,
+    "tests_todo": 3
+  },
+  "application_typecheck": "passed",
+  "application_eslint_errors": 0,
+  "native_bridge_tests_passed": 5,
+  "native_proctor_state_checks_passed": 12,
+  "native_encrypted_index_checks_passed": 9,
+  "android_build_helper_tests_passed": 10,
+  "moodle_integration": {
+    "tests_passed": 52,
+    "assertions": 134,
+    "moodle": "4.5 LTS",
+    "postgresql": "17.12",
+    "php": "8.2.32"
+  },
+  "production_web_build": {
+    "passed": true,
+    "hash": "db2354e79d02fe1b",
+    "requires_cordova_native_providers": true
+  },
+  "development_web_build": {
+    "passed": true,
+    "hash": "a3dec49b2219c82c",
+    "real_moodle_submission_passed": true
+  },
+  "docker_stack_executed": false,
+  "github_workflow_executed": false,
+  "android_install_launch_verified": false,
+  "real_camera_inference_verified": false
+}

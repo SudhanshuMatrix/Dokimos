@@ -10,6 +10,6 @@ Existing source notices and third-party license files are retained.
 Dokimos is an independent derivative; no Moodle trademark endorsement is implied.
 Backend Moodle plugins are separately licensed under GPL-3.0-or-later,
 as documented in backend/. MediaPipe model and library attribution is in
-cordova-plugin-dokimos/NOTICE and its model license files.
+cordova-plugin-dokimos/assets/NOTICE.md and cordova-plugin-dokimos/LICENSE.
 Modifications: product identity, examination interface, native proctoring,
 encrypted recovery, Moodle extension, self-hosted deployment and build automation.
