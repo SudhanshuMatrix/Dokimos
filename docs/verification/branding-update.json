@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-06",
+  "scope": "Supplied hexagon checkmark branding",
+  "original_source_sha256": "3668c7f4caf6413d04f0fab39cd728f01e42c3f4ad26eb312a1efb38be66806f",
+  "recovered_archive": "Dokimos-source.zip from ChatGPT Library",
+  "history_recovery": {
+    "upstream": "0234786399bda690503230eed7b3df7dc7ce56b0",
+    "dokimos_patches": 33,
+    "recovered_tree_matches_replayed_tracked_files": true
+  },
+  "checks": {
+    "asset_generation": "passed using Swift/CoreGraphics on macOS",
+    "original_artwork_hash": "passed",
+    "android_resource_paths": "passed",
+    "legacy_and_adaptive_dimensions": "passed for all six density buckets",
+    "visual_contact_sheet": "inspected: legacy, adaptive circle, splash, in-app",
+    "build_helpers": "10 passed",
+    "native_javascript_bridge": "5 passed",
+    "git_diff_whitespace": "passed"
+  },
+  "local_build_limitations": [
+    "Installed Node 26 is outside the project's required Node 24 range.",
+    "Download of a compatible Node runtime was canceled before installation.",
+    "JDK 17, Gradle and Android SDK are unavailable.",
+    "No new APK or Android device launch was verified locally."
+  ],
+  "hosted_build": "See the Dokimos Android workflow on GitHub for the current commit's build status."
+}

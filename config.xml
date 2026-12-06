@@ -60,11 +60,17 @@
     </feature>
     <platform name="android">
         <icon src="resources/icon.png" />
+        <icon density="ldpi" src="resources/android/icon-ldpi.png" foreground="resources/android/icon-foreground-ldpi.png" background="@color/dokimos_launcher_background" monochrome="resources/android/icon-foreground-ldpi.png" />
+        <icon density="mdpi" src="resources/android/icon-mdpi.png" foreground="resources/android/icon-foreground-mdpi.png" background="@color/dokimos_launcher_background" monochrome="resources/android/icon-foreground-mdpi.png" />
+        <icon density="hdpi" src="resources/android/icon-hdpi.png" foreground="resources/android/icon-foreground-hdpi.png" background="@color/dokimos_launcher_background" monochrome="resources/android/icon-foreground-hdpi.png" />
+        <icon density="xhdpi" src="resources/android/icon-xhdpi.png" foreground="resources/android/icon-foreground-xhdpi.png" background="@color/dokimos_launcher_background" monochrome="resources/android/icon-foreground-xhdpi.png" />
+        <icon density="xxhdpi" src="resources/android/icon-xxhdpi.png" foreground="resources/android/icon-foreground-xxhdpi.png" background="@color/dokimos_launcher_background" monochrome="resources/android/icon-foreground-xxhdpi.png" />
+        <icon density="xxxhdpi" src="resources/android/icon-xxxhdpi.png" foreground="resources/android/icon-foreground-xxxhdpi.png" background="@color/dokimos_launcher_background" monochrome="resources/android/icon-foreground-xxxhdpi.png" />
+        <resource-file src="resources/android/values/branding.xml" target="app/src/main/res/values/dokimos_branding.xml" />
         <preference name="android-compileSdkVersion" value="36" />
         <preference name="android-buildToolsVersion" value="36.0.0" />
-        <preference name="AndroidWindowSplashScreenAnimatedIcon" value="resources/android/android-splash.xml" />
-        <preference name="AndroidWindowSplashScreenBackground" value="#0F172A" />
-        <preference name="AndroidWindowSplashScreenIconBackgroundColor" value="#0F172A" />
+        <preference name="AndroidWindowSplashScreenAnimatedIcon" value="resources/android/splash-icon.png" />
+        <preference name="SplashScreenBackgroundColor" value="#000000" />
         <resource-file src="resources/android/icon/drawable-ldpi-smallicon.png" target="app/src/main/res/mipmap-ldpi/smallicon.png" />
         <resource-file src="resources/android/icon/drawable-mdpi-smallicon.png" target="app/src/main/res/mipmap-mdpi/smallicon.png" />
         <resource-file src="resources/android/icon/drawable-hdpi-smallicon.png" target="app/src/main/res/mipmap-hdpi/smallicon.png" />

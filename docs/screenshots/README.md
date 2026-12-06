@@ -1,5 +1,7 @@
 # Interface captures
 
+These historical captures predate the supplied black-and-white hexagon checkmark logo. They show the earlier Dokimos mark and remain evidence of the earlier functional verification, not screenshots of the current branding.
+
 These are actual development-browser screenshots of Dokimos and the Moodle management workspace connected to an isolated Moodle 4.5/PostgreSQL installation. The institution, student and examination content are synthetic. They are not native Android camera or installation evidence.
 
 Phone captures use a 412 × 915 viewport; tablet captures use 1100 × 850. The final dashboard captures verify real enrolled-exam data, upcoming filtering, capability-derived navigation and the app's system dark-mode setting. Displayed examination times follow the synthetic Moodle profile's time zone.

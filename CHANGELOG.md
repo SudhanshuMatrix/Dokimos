@@ -1,5 +1,12 @@
 # Changelog
 
+## Logo update — 2026-12-06
+
+- Adopted the supplied black-and-white hexagon checkmark for Android legacy and adaptive launchers, splash, notification icons, login, dashboard, header and favicon.
+- Added density-specific Android resources and retained the original supplied artwork with reproducible asset generation.
+- Restored upstream Moodle history and the 33 Dokimos patches from the delivered source archive.
+- Pointed repository metadata at `SudhanshuMatrix/Dokimos`; historical interface captures retain their original verification context.
+
 ## Dokimos engineering preview — 2026-12-06
 
 Based on Moodle App revision `0234786399bda690503230eed7b3df7dc7ce56b0` (5.3.0 development).

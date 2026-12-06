@@ -1,16 +1,21 @@
 # Dokimos
 
+<img src="resources/icon.png" alt="Dokimos hexagon checkmark logo" width="160" height="160">
+
 **Knowledge put to the test.**
 
 Dokimos is a self-hosted Android examination app built from the official [Moodle App](https://github.com/moodlehq/moodleapp). It preserves Moodle's assessment engine and adds an examination dashboard, on-device proctoring, Android examination protection and a Moodle session/review extension.
 
 _Dokimos_ means tested, proven and approved.
 
+The supplied black-and-white hexagon checkmark is used across Android and in-app branding.
+See [logo assets and regeneration](docs/BRANDING.md) for the original artwork and resource details.
+
 > **Release status: engineering preview.** This repository contains working implementations and build automation, not a certification that every requested assessment feature or Android device has been validated. Read [the implementation and verification report](docs/IMPLEMENTATION_STATUS.md) before deployment. Optional identity matching, gaze/object detection, Judge0 execution and section timers are not implemented. Examiners create and grade assessments using the real Moodle web workspace.
 
 ## What's included
 
-- **Examination-focused Android app:** institution login, authenticated examination list, upcoming windows, instructions, device/consent verification, Moodle quiz player, answer palette, review flags, attempts/results and existing profile/settings. Navy/indigo branding, light/dark themes and responsive layouts.
+- **Examination-focused Android app:** institution login, authenticated examination list, upcoming windows, instructions, device/consent verification, Moodle quiz player, answer palette, review flags, attempts/results and existing profile/settings. Black-and-white hexagon checkmark identity with a navy/indigo interface, light/dark themes and responsive layouts.
 - **Moodle question engine:** single/multiple choice, true/false, short answer, numerical, essay, matching, embedded/cloze and image content. Essay attachment settings enable handwritten photograph and file answers. Randomization, access passwords, scheduled windows, sequential navigation and manual grading remain server configured. Partial and negative scoring depend on the selected Moodle question type and behavior.
 - **Local camera inference:** bundled Apache-licensed MediaPipe face detector, front-camera preview, face presence/absence, multiple faces, basic head deviation and low-light/obstruction proxy. No frames are uploaded or recorded by the proctoring plugin. Events are advisory and manually reviewed.
 - **Native protection:** `FLAG_SECURE`, immersive display, lifecycle interruption and split-screen events, clipboard controls and an opt-in managed-device lock-task API. Ordinary personal devices cannot be fully locked down.
@@ -22,7 +27,7 @@ _Dokimos_ means tested, proven and approved.
 
 ![Dokimos examination dashboard](docs/screenshots/dashboard-tablet.png)
 
-Actual development-browser capture connected to Moodle with synthetic institution data. See the [light phone layout](docs/screenshots/dashboard-phone.png), [dark phone layout](docs/screenshots/dashboard-dark-phone.png), [examination player](docs/screenshots/examination-tablet.png), [submission review](docs/screenshots/results-tablet.png) and [examiner workspace](docs/screenshots/examiner-dashboard.png). [Capture notes](docs/screenshots/README.md) explain the test environment; these are not native Android camera evidence.
+Historical capture using the previous Dokimos logo, connected to Moodle with synthetic institution data. See the [light phone layout](docs/screenshots/dashboard-phone.png), [dark phone layout](docs/screenshots/dashboard-dark-phone.png), [examination player](docs/screenshots/examination-tablet.png), [submission review](docs/screenshots/results-tablet.png) and [examiner workspace](docs/screenshots/examiner-dashboard.png). [Capture notes](docs/screenshots/README.md) explain the test environment; these are not native Android camera evidence.
 
 ## Source and compatibility
 
