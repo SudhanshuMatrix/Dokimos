@@ -272,4 +272,37 @@ describe('protected quiz player startup and successful-load recovery', () => {
         expect(player.autosaveProbe.startCheckChangesProcess).toHaveBeenCalled();
         expect(player.autosaveProbe.setAutoSaveTimer).toHaveBeenCalled();
     });
+
+    it('queues timer expiration during editor recovery and submits the settled form exactly once', async () => {
+        let finishRestore!: () => void;
+        let started!: () => void;
+        const restoring = new Promise<void>(resolve => { started = resolve; });
+        const finished = new Promise<void>(resolve => { finishRestore = resolve; });
+        const submittedAnswers: string[] = [];
+        const finish = jest.spyOn(player, 'finishAttempt').mockImplementation(async () => {
+            submittedAnswers.push(answer.value);
+        });
+        jest.spyOn(Journal, 'restoreDokimosAnswers').mockImplementation(async () => {
+            answer.value = 'partially restored answer';
+            started();
+            await finished;
+            answer.value = 'fully restored answer';
+        });
+        await player.start();
+        await restoring;
+        player.timeUp();
+        player.timeUp();
+        expect(finish).not.toHaveBeenCalled();
+
+        finishRestore();
+        await player.recovery;
+        player.timeUp();
+
+        expect(finish).toHaveBeenCalledTimes(1);
+        expect(finish).toHaveBeenCalledWith(false, true);
+        expect(submittedAnswers).toEqual(['fully restored answer']);
+        expect(player.autosaveProbe.startCheckChangesProcess).not.toHaveBeenCalled();
+        expect(player.autosaveProbe.setAutoSaveTimer).not.toHaveBeenCalled();
+        expect(stage).not.toHaveBeenCalled();
+    });
 });
