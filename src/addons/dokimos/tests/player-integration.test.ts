@@ -17,18 +17,27 @@ import { AddonModQuizHelper } from '@addons/mod/quiz/services/quiz-helper';
 import { CoreQuestionQuestionForView } from '@features/question/services/question';
 import { CoreAlerts } from '@services/overlays/alerts';
 import { CoreLoadings } from '@services/overlays/loadings';
+import { CoreSites } from '@services/sites';
 import { CoreDirectivesRegistry } from '@static/directives-registry';
 import { CoreWait } from '@static/wait';
 import { DokimosApi, DokimosPolicy } from '../services/api';
 import { DokimosAnswers } from '../services/answers';
 import { DokimosExamRuntime, DokimosPreparedExam } from '../services/exam-runtime';
 import { DokimosEncryptedJournal } from '../classes/encrypted-journal';
+import * as Journal from '../classes/encrypted-journal';
 
 /** Exercise the real player lifecycle while replacing question transport and rendering. */
 class PlayerHarness extends AddonModQuizPlayerPage {
 
     recovery?: Promise<void>;
     recoveryStates: { page: number; loaded: boolean }[] = [];
+
+    /**
+     * Inspect the mocked autosave boundary while retaining the real player lifecycle.
+     *
+     * @returns Player autosave dependency.
+     */
+    get autosaveProbe(): AddonModQuizAutoSave { return this.autoSave; }
 
     constructor() {
         super();
@@ -38,7 +47,11 @@ class PlayerHarness extends AddonModQuizPlayerPage {
         });
         this.quizDataLoaded = true;
         this.newAttempt = true;
-        this.autoSave = mock<AddonModQuizAutoSave>({ stopCheckChangesProcess: () => undefined });
+        this.autoSave = mock<AddonModQuizAutoSave>({
+            stopCheckChangesProcess: () => undefined,
+            startCheckChangesProcess: () => undefined,
+            setAutoSaveTimer: () => undefined,
+        });
         Object.defineProperty(this, 'content', { value: () => ({ scrollToTop: jest.fn() }) });
     }
 
@@ -67,6 +80,9 @@ class PlayerHarness extends AddonModQuizPlayerPage {
         return this.recovery;
     }
 
+    /** Cancel the real local draft debounce when the test's page is removed. */
+    dispose(): void { clearTimeout(this.draftTimer); }
+
 }
 
 describe('protected quiz player startup and successful-load recovery', () => {
@@ -75,6 +91,8 @@ describe('protected quiz player startup and successful-load recovery', () => {
     let open: jest.Mock;
     let createAttempt: jest.Mock;
     let recover: jest.Mock;
+    let stage: jest.Mock;
+    let currentSite: string;
     let policyRead: jest.Mock;
     let form: HTMLFormElement;
     let answer: HTMLInputElement;
@@ -86,6 +104,9 @@ describe('protected quiz player startup and successful-load recovery', () => {
         attempt = mock<AddonModQuizAttemptWSData>({ id: 31, currentpage: 0, state: AddonModQuizAttemptStates.IN_PROGRESS });
         open = jest.fn().mockResolvedValue(undefined);
         createAttempt = jest.fn().mockResolvedValue(attempt);
+        stage = jest.fn().mockResolvedValue(undefined);
+        currentSite = 'site-a';
+        mockSingleton(CoreSites, { getCurrentSiteId: () => currentSite });
         recover = jest.fn().mockResolvedValue({
             page: 0, revision: 'recovery-1',
             answers: { 'q123:1_answer': 'unsynchronized response', 'q123:1_:sequencecheck': '1' },
@@ -104,7 +125,7 @@ describe('protected quiz player startup and successful-load recovery', () => {
             getAttemptAccessInformation: async () => ({ isfinished: false, preventnewattemptreasons: [] }),
         });
         mockSingleton(DokimosAnswers, {
-            journal: () => mock<DokimosEncryptedJournal>({ recover }),
+            journal: () => mock<DokimosEncryptedJournal>({ recover, stage }),
             status: new BehaviorSubject(''),
         });
         mockSingleton(CoreAlerts, { showError: async () => null, confirm: jest.fn().mockResolvedValue(undefined) });
@@ -135,7 +156,10 @@ describe('protected quiz player startup and successful-load recovery', () => {
         player = runInInjectionContext(injector, () => new PlayerHarness());
     });
 
-    afterEach(() => form?.remove());
+    afterEach(() => {
+        player?.dispose();
+        form?.remove();
+    });
 
     it('resumes the confirmed core attempt after native startup fails, preserving its original consent snapshot', async () => {
         const cameraError = new Error('Front camera unavailable');
@@ -185,5 +209,67 @@ describe('protected quiz player startup and successful-load recovery', () => {
         expect(CoreAlerts.showError).not.toHaveBeenCalled();
         expect(answer.value).toBe('unsynchronized response');
         expect(sequence.value).toBe('7');
+    });
+
+    it('journals the updated hidden choice after Angular settles, rather than its value during ionChange', async () => {
+        recover.mockResolvedValue(undefined);
+        await player.start();
+        await player.recovery;
+        jest.useFakeTimers();
+        answer.type = 'hidden';
+        answer.value = 'previous choice';
+        player.saveLocalDraft();
+        answer.value = 'new choice';
+        await jest.advanceTimersByTimeAsync(250);
+
+        expect(stage).toHaveBeenCalledWith(0, expect.objectContaining({ 'q123:1_answer': 'new choice' }));
+        expect(stage).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['site', 'attempt', 'page', 'summary'])('cancels a queued snapshot after its %s scope changes', async scope => {
+        recover.mockResolvedValue(undefined);
+        await player.start();
+        await player.recovery;
+        jest.useFakeTimers();
+        player.saveLocalDraft();
+        if (scope === 'site') {
+            currentSite = 'site-b';
+        } else if (scope === 'attempt') {
+            player.attempt = { ...attempt, id: 32 };
+        } else if (scope === 'page') {
+            attempt.currentpage = 1;
+        } else {
+            player.showSummary = true;
+        }
+        await jest.advanceTimersByTimeAsync(250);
+
+        expect(stage).not.toHaveBeenCalled();
+    });
+
+    it('preserves pending answers during asynchronous editor recovery, then schedules synchronization', async () => {
+        let finishRestore!: () => void;
+        let started!: () => void;
+        const restoring = new Promise<void>(resolve => { started = resolve; });
+        const finished = new Promise<void>(resolve => { finishRestore = resolve; });
+        jest.spyOn(Journal, 'restoreDokimosAnswers').mockImplementation(async () => {
+            answer.value = 'partially restored answer';
+            started();
+            await finished;
+            answer.value = 'fully restored answer';
+        });
+        jest.useFakeTimers();
+        await player.start();
+        await restoring;
+        player.saveLocalDraft();
+        await jest.advanceTimersByTimeAsync(250);
+        expect(stage).not.toHaveBeenCalled();
+        expect(player.autosaveProbe.setAutoSaveTimer).not.toHaveBeenCalled();
+
+        finishRestore();
+        await player.recovery;
+        await jest.advanceTimersByTimeAsync(250);
+        expect(stage).toHaveBeenCalledWith(0, expect.objectContaining({ 'q123:1_answer': 'fully restored answer' }));
+        expect(player.autosaveProbe.startCheckChangesProcess).toHaveBeenCalled();
+        expect(player.autosaveProbe.setAutoSaveTimer).toHaveBeenCalled();
     });
 });
