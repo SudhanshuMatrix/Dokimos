@@ -14,165 +14,157 @@
 
 package com.moodle.moodlemobile;
 
-import android.os.Build;
-import android.util.Log;
 import android.content.Context;
 import android.content.SharedPreferences;
-import java.security.GeneralSecurityException;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
 import java.io.IOException;
-
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONException;
 import org.apache.cordova.CordovaPlugin;
 import org.apache.cordova.CallbackContext;
-import org.apache.cordova.PluginResult;
 
-import com.adobe.phonegap.push.EncryptionHandler;
-
+/**
+ * Dokimos modification: preserve the upstream JS API without requiring Firebase push.
+ * Token records are AES-256-GCM encrypted with a distinct Android Keystore key.
+ * This application ID has a separate Android sandbox; upstream Sodium ciphertext
+ * is not imported or silently treated as plaintext. Sign in again after migration.
+ */
 public class SecureStorage extends CordovaPlugin {
-
-    private static final String TAG = "SecureStorage";
-    private static final String SHARED_PREFS_NAME = "moodlemobile_shared_prefs";
+    private static final String KEY_ALIAS = "org.dokimos.exam.tokens.v1";
+    private static final String PREFIX = "dokimos:v1:";
+    private static final int MAX_VALUE_BYTES = 1024 * 1024;
 
     @Override
-    public boolean execute(String action, JSONArray args, CallbackContext callbackContext) {
+    public boolean execute(String action, JSONArray args, CallbackContext callback) {
+        if (!action.equals("get") && !action.equals("store") && !action.equals("delete") && !action.equals("deleteCollection")) {
+            return false;
+        }
+        this.cordova.getThreadPool().execute(() -> perform(action, args, callback));
+        return true;
+    }
+
+    private synchronized void perform(String action, JSONArray args, CallbackContext callback) {
         try {
             switch (action) {
                 case "get":
-                    callbackContext.success(this.get(args.getJSONArray(0), args.getString(1)));
-
-                    return true;
+                    callback.success(get(args.getJSONArray(0), args.getString(1)));
+                    break;
                 case "store":
-                    this.store(args.getJSONObject(0), args.getString(1));
-                    callbackContext.success();
-
-                    return true;
+                    store(args.getJSONObject(0), args.getString(1));
+                    callback.success();
+                    break;
                 case "delete":
-                    this.delete(args.getJSONArray(0), args.getString(1));
-                    callbackContext.success();
-
-                    return true;
+                    delete(args.getJSONArray(0), args.getString(1));
+                    callback.success();
+                    break;
                 case "deleteCollection":
-                    this.deleteCollection(args.getString(0));
-                    callbackContext.success();
-
-                    return true;
+                    commit(preferences(args.getString(0)).edit().clear());
+                    callback.success();
+                    break;
+                default:
+                    throw new IllegalArgumentException("Unknown storage operation");
             }
-        } catch (Throwable e) {
-            Log.e(TAG, "Failed executing action: " + action, e);
-            callbackContext.error(e.getMessage());
-            callbackContext.sendPluginResult(new PluginResult(PluginResult.Status.ERROR));
+        } catch (Exception error) {
+            // Never log tokens, plaintext, ciphertext or collection contents.
+            callback.error("Secure token storage failed. Device credentials may need to be restored or sign-in repeated.");
         }
-
-        return false;
     }
 
-    /**
-     * Get several values from secure storage.
-     *
-     * @param names List of names to get.
-     * @param collection The collection where the values are stored.
-     * @return Values for each name.
-     */
     private JSONObject get(JSONArray names, String collection) throws GeneralSecurityException, IOException, JSONException {
-        Context context = this.cordova.getActivity().getApplicationContext();
-        SharedPreferences sharedPreferences = getSharedPreferences(collection);
+        SharedPreferences preferences = preferences(collection);
         JSONObject result = new JSONObject();
-
-        Log.d(TAG, "Get values with names " + names.toString());
-
-        for(int i = 0; i < names.length(); i++) {
-            String name = names.optString(i);
-
-            if (name == null || name.isEmpty()) {
-                continue;
-            }
-
-            String rawValue = sharedPreferences.getString(name, null);
-            if (rawValue == null) {
-                continue;
-            }
-
-            result.put(name, EncryptionHandler.Companion.decrypt(context, rawValue));
+        for (int i = 0; i < names.length(); i++) {
+            String name = validName(names.getString(i));
+            String record = preferences.getString(name, null);
+            if (record != null) { result.put(name, decrypt(record, collection + "\0" + name)); }
         }
-
         return result;
     }
 
-    /**
-     * Store data in secure storage.
-     *
-     * @param data Data to store, using a name -> value format.
-     * @param collection The collection where to store the values.
-     */
     private void store(JSONObject data, String collection) throws GeneralSecurityException, IOException, JSONException {
-        Context context = this.cordova.getActivity().getApplicationContext();
-        SharedPreferences sharedPreferences = getSharedPreferences(collection);
-        SharedPreferences.Editor editor = sharedPreferences.edit();
+        SharedPreferences.Editor editor = preferences(collection).edit();
         JSONArray names = data.names();
-
-        Log.d(TAG, "Store values with names " + names.toString());
-
-        for(int i = 0; i < names.length(); i++) {
-            String name = names.optString(i);
-
-            if (name != null && !name.isEmpty()) {
-                editor.putString(name, EncryptionHandler.Companion.encrypt(context, data.getString(name)));
-            }
+        if (names == null) { return; }
+        for (int i = 0; i < names.length(); i++) {
+            String name = validName(names.getString(i));
+            editor.putString(name, encrypt(data.getString(name), collection + "\0" + name));
         }
-
-        editor.apply();
+        commit(editor);
     }
 
-    /**
-     * Delete some values from secure storage.
-     *
-     * @param names Names to delete.
-     * @param collection The collection where to delete the values.
-     */
-    private void delete(JSONArray names, String collection) throws GeneralSecurityException, IOException {
-        Log.d(TAG, "Delete value with names " + names.toString());
+    private void delete(JSONArray names, String collection) throws GeneralSecurityException, IOException, JSONException {
+        SharedPreferences.Editor editor = preferences(collection).edit();
+        for (int i = 0; i < names.length(); i++) { editor.remove(validName(names.getString(i))); }
+        commit(editor);
+    }
 
-        SharedPreferences sharedPreferences = getSharedPreferences(collection);
-        SharedPreferences.Editor editor = sharedPreferences.edit();
+    private static void commit(SharedPreferences.Editor editor) throws IOException {
+        if (!editor.commit()) { throw new IOException("Secure token record could not be persisted"); }
+    }
 
-        for(int i = 0; i < names.length(); i++) {
-            String name = names.optString(i);
-
-            if (name != null && !name.isEmpty()) {
-                editor.remove(name);
-            }
+    private static String validName(String name) {
+        if (name == null || name.isEmpty() || name.length() > 256 || name.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("Invalid secure storage name");
         }
-
-        editor.apply();
+        return name;
     }
 
-    /**
-     * Delete all values from a collection.
-     *
-     * @param collection The collection to delete.
-     */
-    private void deleteCollection(String collection) throws GeneralSecurityException, IOException {
-        Log.d(TAG, "Delete all values in collection " + collection);
-
-        SharedPreferences sharedPreferences = getSharedPreferences(collection);
-        SharedPreferences.Editor editor = sharedPreferences.edit();
-        editor.clear();
-        editor.apply();
+    private SharedPreferences preferences(String collection) throws GeneralSecurityException {
+        validName(collection);
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(collection.getBytes(StandardCharsets.UTF_8));
+        StringBuilder suffix = new StringBuilder();
+        for (byte value : digest) { suffix.append(String.format("%02x", value & 255)); }
+        return cordova.getActivity().getApplicationContext().getSharedPreferences("dokimos_secure_v1_" + suffix, Context.MODE_PRIVATE);
     }
 
-    /**
-     * Get shared preferences instance.
-     *
-     * @param collection The collection to use.
-     * @return Shared preferences instance.
-     */
-    private SharedPreferences getSharedPreferences(String collection) {
-        return this.cordova.getActivity().getApplicationContext().getSharedPreferences(
-            SHARED_PREFS_NAME + "_" + collection,
-            Context.MODE_PRIVATE
-        );
+    private SecretKey key() throws GeneralSecurityException, IOException {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        if (store.containsAlias(KEY_ALIAS)) { return (SecretKey) store.getKey(KEY_ALIAS, null); }
+        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256).build());
+        return generator.generateKey();
     }
 
+    private String encrypt(String value, String aad) throws GeneralSecurityException, IOException {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_VALUE_BYTES) { throw new IllegalArgumentException("Token record too large"); }
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key());
+        cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+        byte[] ciphertext = cipher.doFinal(bytes);
+        byte[] iv = cipher.getIV();
+        ByteBuffer record = ByteBuffer.allocate(iv.length + ciphertext.length);
+        record.put(iv).put(ciphertext);
+        return PREFIX + Base64.encodeToString(record.array(), Base64.NO_WRAP);
+    }
+
+    private String decrypt(String value, String aad) throws GeneralSecurityException, IOException {
+        if (!value.startsWith(PREFIX)) { throw new IOException("Unsupported token format"); }
+        byte[] bytes = Base64.decode(value.substring(PREFIX.length()), Base64.NO_WRAP);
+        if (bytes.length < 28 || bytes.length > MAX_VALUE_BYTES + 28) { throw new IOException("Invalid token record"); }
+        ByteBuffer record = ByteBuffer.wrap(bytes);
+        byte[] iv = new byte[12];
+        record.get(iv);
+        byte[] ciphertext = new byte[record.remaining()];
+        record.get(ciphertext);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, iv));
+        cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
+        return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
+    }
 }
