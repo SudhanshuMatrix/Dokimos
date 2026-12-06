@@ -13,6 +13,9 @@
 // limitations under the License.
 
 import { BehaviorSubject } from 'rxjs';
+import { DokimosAnswers } from '@addons/dokimos/services/answers';
+import { CoreSites } from '@services/sites';
+import { dokimosRetryDelay } from '@addons/dokimos/classes/server-clock';
 
 import { CoreQuestionHelper } from '@features/question/services/question-helper';
 import { CoreQuestionsAnswers } from '@features/question/services/question';
@@ -28,6 +31,9 @@ export class AddonModQuizAutoSave {
 
     protected static readonly CHECK_CHANGES_INTERVAL = 5000;
 
+    protected retryFailures = 0;
+    protected lifecycle = 0;
+    protected siteId?: string;
     protected logger: CoreLogger;
     protected checkChangesInterval?: number; // Interval to check if there are changes in the answers.
     protected loadPreviousAnswersTimeout?: number; // Timeout to load previous answers.
@@ -152,20 +158,38 @@ export class AddonModQuizAutoSave {
             return;
         }
 
-        // Schedule save.
+        // Bind retries and local records to the account which opened this player.
+        const siteId = this.siteId ?? CoreSites.getCurrentSiteId();
+        const lifecycle = this.lifecycle;
+        const current = (): boolean => lifecycle === this.lifecycle && siteId === CoreSites.getCurrentSiteId();
         this.autoSaveTimeout = window.setTimeout(async () => {
+            if (!current()) { return; }
             const answers = this.getAnswers();
+            const page = attempt.currentpage ?? 0;
             this.cancelAutoSave();
             this.previousAnswers = answers; // Update previous answers to match what we're sending to the server.
 
             try {
-                await AddonModQuiz.saveAttempt(quiz, attempt, answers, preflightData, offline);
+                const journal = DokimosAnswers.journal(attempt.id, siteId);
+                const draft = await journal?.stage(page, answers);
+                if (!current()) { return; }
+                DokimosAnswers.status.next(draft ? 'Saved on device · synchronizing' : 'Synchronizing');
+                await AddonModQuiz.saveAttempt(quiz, attempt, answers, preflightData, offline, siteId);
+                if (draft && !offline) {
+                    await journal?.acknowledge(draft.page, draft.revision);
+                }
+                if (!current()) { return; }
+                this.retryFailures = 0;
+                DokimosAnswers.status.next(offline ? 'Saved on device · awaiting synchronization' : 'Answers synchronized');
 
                 // Save successful, we can hide the connection error if it was shown.
                 this.hideAutoSaveError();
             } catch (error) {
+                if (!current()) { return; }
                 // Error auto-saving. Show error and set timer again.
                 this.logger.warn('Error auto-saving data.', error);
+                this.retryFailures++;
+                DokimosAnswers.status.next('Synchronization interrupted · check connection');
 
                 // If there was no error already, show the error message.
                 if (!this.errorObservable.getValue()) {
@@ -176,7 +200,7 @@ export class AddonModQuizAutoSave {
                 // Try again.
                 this.setAutoSaveTimer(quiz, attempt, preflightData, offline);
             }
-        }, quiz.autosaveperiod * 1000);
+        }, this.retryFailures ? dokimosRetryDelay(this.retryFailures) : quiz.autosaveperiod * 1000);
     }
 
     /**
@@ -227,6 +251,9 @@ export class AddonModQuizAutoSave {
             return;
         }
 
+        this.siteId = CoreSites.getCurrentSiteId();
+        this.lifecycle++;
+        this.retryFailures = 0;
         this.previousAnswers = undefined;
 
         // Load initial answers in 2.5 seconds so the first check interval finds them already loaded.
@@ -244,6 +271,8 @@ export class AddonModQuizAutoSave {
      * Stops the periodical check for changes.
      */
     stopCheckChangesProcess(): void {
+        this.lifecycle++;
+        this.cancelAutoSave();
         clearTimeout(this.loadPreviousAnswersTimeout);
         clearInterval(this.checkChangesInterval);
 
