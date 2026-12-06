@@ -376,8 +376,8 @@ export default defineConfig([
     Object.assign({
         files: [
             'src/**/*.test.ts',
-            'src/testing/**',
-            'src/**/tests/**',
+            'src/testing/**/*.ts',
+            'src/**/tests/**/*.ts',
         ],
     }, testsConfig),
     {
