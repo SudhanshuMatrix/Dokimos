@@ -23,6 +23,7 @@ module.exports = {
     secureGet: function(key) { return call('secureGet', [key]); },
     secureSet: function(key, value) { return call('secureSet', [key, value]); },
     secureRemove: function(key) { return call('secureRemove', [key]); },
+    secureClearPrefix: function(prefix) { return call('secureClearPrefix', [prefix]); },
     pendingEvents: function() { return call('pendingEvents'); },
     acknowledgeEvents: function(ids) { return call('acknowledgeEvents', [ids]); },
     subscribe: function(onEvent, onError) {

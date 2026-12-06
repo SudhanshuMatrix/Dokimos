@@ -130,7 +130,8 @@ public final class DokimosPlugin extends CordovaPlugin {
                 eventCallback = null;
                 callback.success();
                 return true;
-            case "secureGet": case "secureSet": case "secureRemove": case "pendingEvents": case "acknowledgeEvents":
+            case "secureGet": case "secureSet": case "secureRemove": case "secureClearPrefix":
+            case "pendingEvents": case "acknowledgeEvents":
                 cordova.getThreadPool().execute(() -> storageAction(action, args, callback));
                 return true;
             default: return false;
@@ -172,6 +173,9 @@ public final class DokimosPlugin extends CordovaPlugin {
                         : new PluginResult(PluginResult.Status.OK, value));
             } else if (action.equals("secureSet")) {
                 store.put(key, args.getString(1));
+                callback.success();
+            } else if (action.equals("secureClearPrefix")) {
+                store.clearPrefix(key);
                 callback.success();
             } else {
                 store.remove(key);

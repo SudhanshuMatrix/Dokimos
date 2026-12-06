@@ -127,6 +127,9 @@ final class FaceMonitor {
             } catch (SecurityException error) {
                 cameraOpening = false;
                 fail("PERMISSION_DENIED", "Camera permission is required for this examination");
+            } catch (LinkageError error) {
+                cameraOpening = false;
+                fail("PROCTORING_UNAVAILABLE", "The bundled face detector is not compatible with this device");
             } catch (Exception error) {
                 cameraOpening = false;
                 fail("CAMERA_INITIALIZATION_FAILED", "Camera or bundled face detector could not initialize");
@@ -250,6 +253,8 @@ final class FaceMonitor {
                 listener.onStarted(rotation, image.getWidth(), image.getHeight());
             }
             listener.onObservation(faces.size(), roll, noseOffset, obstructed, mean);
+        } catch (LinkageError error) {
+            fail("PROCTORING_UNAVAILABLE", "The bundled face detector is not compatible with this device");
         } catch (Exception error) {
             fail("CAMERA_ANALYSIS_FAILED", "Camera analysis failed; the examination requires device verification again");
         } finally {

@@ -18,6 +18,7 @@
         <source-file src="src/android/DokimosPlugin.java" target-dir="src/org/dokimos/exam" />
         <source-file src="src/android/FaceMonitor.java" target-dir="src/org/dokimos/exam" />
         <source-file src="src/android/ProctoringState.java" target-dir="src/org/dokimos/exam" />
+        <source-file src="src/android/IndexedRecords.java" target-dir="src/org/dokimos/exam" />
         <source-file src="src/android/EncryptedStore.java" target-dir="src/org/dokimos/exam" />
         <framework src="com.google.mediapipe:tasks-vision:1.0.0" />
         <framework src="src/android/dokimos.gradle" custom="true" type="gradleReference" />

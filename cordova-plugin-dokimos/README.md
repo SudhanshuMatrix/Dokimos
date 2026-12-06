@@ -37,11 +37,17 @@ server policy locally.
 capture; `resumeCamera()` resolves only after new inference succeeds. Security
 flags remain enabled. Both transitions create reviewable events.
 
-`secureSet`, `secureGet`, and `secureRemove` store UTF-8 strings in atomic,
+`secureSet`, `secureGet`, `secureRemove`, and `secureClearPrefix` manage UTF-8 strings in atomic,
 AES-256-GCM records under Android's no-backup files directory. Keys are protected
 by the Android Keystore. Scope storage keys by site, authenticated user, and
 attempt. No in-memory or cleartext fallback is provided when encryption fails.
-Do not store image base64 exceeding the 8 MiB record limit.
+Do not store image base64 exceeding the 8 MiB record limit. An encrypted key index
+is persisted before a new payload; account cleanup removes payloads before updating
+the index. This ordering makes interruption safe to retry without orphaning newly
+written sensitive records. `secureClearPrefix("dokimos:" + siteId + ":")` erases one
+account's drafts, grants and caches. Stop monitoring first, and separately acknowledge
+that account's queued native events. The device identifier and other accounts remain.
+The index is bounded to 20,000 keys. Never use an empty prefix; the plugin rejects it.
 
 `pendingEvents()` returns encrypted, unacknowledged events from this device.
 Filter by the authenticated site/session before sending. `acknowledgeEvents(ids)`
@@ -61,6 +67,6 @@ npm test --prefix cordova-plugin-dokimos
 
 The tests cover bridge failure propagation, explicit event acknowledgements and
 sustained absence/multiple-face/head/obstruction thresholds, cooldown, observation
-gaps, and policy validation. Camera, Keystore, permissions, screenshot blocking,
+gaps, policy validation, encrypted-record indexing, cross-account erasure and interrupted cleanup retries. Camera, Keystore, permissions, screenshot blocking,
 background/resume, kiosk and rotation additionally require Android device testing.
 An APK compile is not evidence that these device behaviors have passed.

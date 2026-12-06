@@ -39,6 +39,7 @@ export interface DokimosNative {
     secureGet(key: string): Promise<string | null>;
     secureSet(key: string, value: string): Promise<void>;
     secureRemove(key: string): Promise<void>;
+    secureClearPrefix(prefix: string): Promise<void>;
     pendingEvents(): Promise<ProctoringEvent[]>;
     acknowledgeEvents(ids: string[]): Promise<void>;
     subscribe(onEvent: (event: ProctoringEvent) => void, onError?: (error: unknown) => void): () => Promise<void>;

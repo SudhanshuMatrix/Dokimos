@@ -52,6 +52,11 @@ successful save. Keystore keys can be lost on uninstall, device reset or device
 security changes; unsynchronized data may then be unrecoverable.
 
 Scope each answer key by Moodle site, authenticated user and examination attempt.
+An encrypted key index records Dokimos's locally stored names before payloads are
+written. Removing an institution account clears that namespace's cache, draft and
+grant records, and acknowledges/removes its queued event metadata. Cleanup stops
+the camera first and remains retryable if a storage deletion fails; other signed-in
+accounts and the installation identifier are retained.
 The upstream secure-storage JavaScript API is preserved, but Dokimos token records use a distinct AES-GCM format and Keystore alias (`org.dokimos.exam.tokens.v1`). The former Firebase-push/libsodium helper is not required. Tokens in another Android application ID are not imported; users sign in again. A record with an unrecognized format fails explicitly.
 
 The local event queue retains site/session IDs so one institution's events are

@@ -23,10 +23,16 @@ final class EncryptedStore {
     private static final String ALIAS = "org.dokimos.exam.records.v1";
     private static final int LIMIT = 8 * 1024 * 1024;
     private final File directory;
+    private final IndexedRecords indexed;
 
     EncryptedStore(Context context) throws IOException {
         directory = new File(context.getNoBackupFilesDir(), "dokimos");
         if (!directory.isDirectory() && !directory.mkdirs()) { throw new IOException("Cannot create encrypted storage"); }
+        indexed = new IndexedRecords(new IndexedRecords.Store() {
+            @Override public String get(String name) throws GeneralSecurityException, IOException { return readRecord(name); }
+            @Override public void put(String name, String value) throws GeneralSecurityException, IOException { writeRecord(name, value); }
+            @Override public void remove(String name) throws GeneralSecurityException, IOException { deleteRecord(name); }
+        });
     }
 
     private SecretKey key() throws GeneralSecurityException, IOException {
@@ -50,7 +56,15 @@ final class EncryptedStore {
         return new AtomicFile(new File(directory, filename.toString()));
     }
 
-    synchronized void put(String name, String value) throws GeneralSecurityException, IOException {
+    synchronized void put(String name, String value) throws GeneralSecurityException, IOException { indexed.put(name, value); }
+
+    synchronized void remove(String name) throws GeneralSecurityException, IOException { indexed.remove(name); }
+
+    synchronized void clearPrefix(String prefix) throws GeneralSecurityException, IOException { indexed.clearPrefix(prefix); }
+
+    synchronized String get(String name) throws GeneralSecurityException, IOException { return readRecord(name); }
+
+    private void writeRecord(String name, String value) throws GeneralSecurityException, IOException {
         byte[] plain = value.getBytes(StandardCharsets.UTF_8);
         if (plain.length > LIMIT) { throw new IllegalArgumentException("Encrypted record exceeds 8 MiB"); }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
@@ -72,9 +86,9 @@ final class EncryptedStore {
         }
     }
 
-    synchronized String get(String name) throws GeneralSecurityException, IOException {
+    private String readRecord(String name) throws GeneralSecurityException, IOException {
         AtomicFile source = file(name);
-        if (!source.getBaseFile().exists()) { return null; }
+        if (!source.getBaseFile().exists() && !new File(source.getBaseFile().getPath() + ".bak").exists()) { return null; }
         byte[] bytes = source.readFully();
         if (bytes.length < 30 || bytes.length > LIMIT + 64) { throw new IOException("Invalid encrypted record"); }
         ByteBuffer record = ByteBuffer.wrap(bytes);
@@ -89,5 +103,12 @@ final class EncryptedStore {
         return new String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8);
     }
 
-    synchronized void remove(String name) throws GeneralSecurityException { file(name).delete(); }
+    private void deleteRecord(String name) throws GeneralSecurityException, IOException {
+        AtomicFile target = file(name);
+        target.delete();
+        File base = target.getBaseFile();
+        if (base.exists() || new File(base.getPath() + ".bak").exists() || new File(base.getPath() + ".new").exists()) {
+            throw new IOException("Encrypted record deletion failed");
+        }
+    }
 }
