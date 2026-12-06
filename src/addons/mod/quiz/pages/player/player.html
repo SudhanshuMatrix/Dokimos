@@ -24,7 +24,23 @@
             }
         </ion-buttons>
     </ion-toolbar>
-    @if (endTime && questions.length && !quizAborted && !showSummary) {
+    <div class="dokimos-exam-status" aria-live="polite">
+        <span>{{ dokimosAnswerStatus | async }}</span>
+        @if (dokimosRuntime.status | async; as protection) {
+            @if (protection.active) {
+                <span>{{ protection.message }}</span>
+                @if (protection.protectionLost) {
+                    <ion-button size="small" (click)="retryDokimosProtection()">Retry protection</ion-button>
+                }
+                @if (protection.remaining !== undefined) {
+                    <span role="timer" aria-live="off">Time remaining: {{ formatDokimosTime(protection.remaining) }}</span>
+                }
+                @if (protection.pending) { <span>{{ protection.pending }} activity records awaiting sync</span> }
+            }
+        }
+        @if (attemptSummary.length) { <span>{{ questions.length }} questions on this page · {{ attemptSummary.length }} total</span> }
+    </div>
+    @if (endTime && !dokimosPrepared && questions.length && !quizAborted && !showSummary) {
         <core-timer [endTime]="endTime" (finished)="timeUp()" [timerText]="'addon.mod_quiz.timeleft' | translate" [hidable]="true"
             [hidden]="!loaded" timerHiddenPreferenceName="quiz_timerhidden" />
     }
@@ -40,7 +56,11 @@
 
         <!-- Questions -->
         @if (questions.length && !quizAborted && !showSummary) {
-            <form name="addon-mod_quiz-player-form" #quizForm>
+            <form name="addon-mod_quiz-player-form" #quizForm (input)="saveLocalDraft()" (change)="saveLocalDraft()"
+                (ionInput)="saveLocalDraft()" (ionChange)="saveLocalDraft()"
+                (coreEditorInput)="saveLocalDraft()"
+                [attr.inert]="restoringDraft || (dokimosPrepared && (!(dokimosRuntime.status | async)?.active ||
+                    (dokimosRuntime.status | async)?.protectionLost)) ? '' : null">
                 <ng-container *ngFor="let question of questions">
                     <addon-mod-quiz-question-card [question]="question">
                         <core-question class="ion-text-wrap" [question]="question" [component]="component" [componentId]="cmId"
@@ -134,7 +154,7 @@
                 }
 
                 <!-- Time left (if quiz is timed). -->
-                @if (endTime) {
+                @if (endTime && !dokimosPrepared) {
                     <core-timer [endTime]="endTime" (finished)="timeUp()" [timerText]="'addon.mod_quiz.timeleft' | translate" />
                 }
 

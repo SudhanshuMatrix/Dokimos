@@ -1,0 +1,83 @@
+<ion-header>
+    <ion-toolbar>
+        <ion-buttons slot="start"><ion-back-button text="Back" /></ion-buttons>
+        <ion-title><h1>Examination instructions</h1></ion-title>
+    </ion-toolbar>
+</ion-header>
+<ion-content>
+    <main class="dokimos-shell">
+        <core-loading [hideUntil]="!loading">
+            @if (error) { <p class="dokimos-card dokimos-error" role="alert">{{ error }}</p> }
+            @if (quiz && !error) {
+                <span class="dokimos-eyebrow">Before you begin</span>
+                <h2 class="dokimos-heading">
+                    <core-format-text [text]="quiz.name" contextLevel="module" [contextInstanceId]="cmId" />
+                </h2>
+                @if (quiz.intro) {
+                    <div class="dokimos-card">
+                        <core-format-text [text]="quiz.intro" contextLevel="module" [contextInstanceId]="cmId" />
+                    </div>
+                }
+                <section class="dokimos-card">
+                    <h3>Plan your attempt</h3>
+                    <p class="dokimos-muted">
+                        {{ quiz.timelimit ? ('Overall duration: ' + (quiz.timelimit / 60) + ' minutes.') :
+                            'No overall time limit is set.' }}
+                        Your institution's server controls deadlines, attempts and scoring.
+                    </p>
+                    @if (quiz.timeopen) {
+                        <p>Opens {{ quiz.timeopen * 1000 | coreFormatDate:'strftimedatetimeshort' }}</p>
+                    }
+                    @if (quiz.timeclose) {
+                        <p>Closes {{ quiz.timeclose * 1000 | coreFormatDate:'strftimedatetimeshort' }}</p>
+                    }
+                    <p class="dokimos-muted">Times follow your Moodle profile time zone.</p>
+                    <p>{{ quiz.navmethod === 'sequential' ? 'Sequential navigation: you cannot return to earlier pages.' :
+                        'Use the question palette to navigate and mark questions for review.' }}</p>
+                    <p class="dokimos-muted">Read each question's marking instructions. Text, photographs and attachments are available
+                        where your examiner has enabled them. A result appears only when your institution releases it.</p>
+                </section>
+                <section class="dokimos-card">
+                    <h3>{{ policy?.enabled ? 'Examination protection' : 'Examination privacy' }}</h3>
+                    @if (policy?.enabled) {
+                        <p>{{ policy?.notice }}</p>
+                        <p class="dokimos-muted">{{ policy?.requirecamera && !policy?.exempt ?
+                            'The front camera checks face presence locally on your device. Live camera frames are not uploaded.' :
+                            'A camera check is not required for your current accommodation or policy.' }}</p>
+                        <p class="dokimos-muted">Screen capture and clipboard restrictions apply when configured.
+                            On a personal Android device, Dokimos can detect some interruptions; it cannot prevent every app switch.</p>
+                        <p class="dokimos-muted">Activity flags are reviewed by a person and never automatically disqualify you.
+                            Event records are retained for up to {{ policy?.retentiondays }} days under this policy.</p>
+                    } @else {
+                        <p class="dokimos-muted">{{ policy ? 'AI proctoring is not enabled for this examination.' :
+                            'This institution has not exposed a Dokimos mobile proctoring policy.' }}
+                            Moodle's existing access rules and grading policies still apply.</p>
+                    }
+                    <p class="dokimos-muted">Need an accessibility accommodation? Contact your examiner before starting.</p>
+                </section>
+                <section class="dokimos-card">
+                    <h3>Connection and submission</h3>
+                    <p class="dokimos-muted">Keep a stable connection. On Android, pending text answers are saved in encrypted storage
+                        for recovery. A saved draft is not a submitted attempt. Reconnect before the deadline; the server decides
+                        whether delayed answers can be accepted.</p>
+                    <p class="dokimos-muted">Stay on this device until you see Moodle's submission confirmation.</p>
+                </section>
+                <div class="dokimos-actions">
+                    <ion-button (click)="continue()">
+                        {{ policy?.enabled ? 'Verify device and continue' : 'Continue to examination' }}
+                        <ion-icon name="fas-arrow-right" slot="end" aria-hidden="true" />
+                    </ion-button>
+                    @if (policy?.exempt) {
+                        <ion-button fill="outline" (click)="openAccommodatedExam()">Open your accommodated browser attempt</ion-button>
+                    }
+                    @if (policy?.canreview) {
+                        <ion-button fill="outline" (click)="openWorkspace(policy!.reviewurl)">Review activity</ion-button>
+                    }
+                    @if (policy?.canmanage) {
+                        <ion-button fill="outline" (click)="openWorkspace(policy!.manageurl)">Manage examination</ion-button>
+                    }
+                </div>
+            }
+        </core-loading>
+    </main>
+</ion-content>

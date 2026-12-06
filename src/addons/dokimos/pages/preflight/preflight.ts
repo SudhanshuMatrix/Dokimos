@@ -5,6 +5,7 @@ import { CoreSharedModule } from '@/core/shared.module';
 import { AddonModQuiz } from '@addons/mod/quiz/services/quiz';
 import { CoreNavigator } from '@services/navigator';
 import { CoreSites } from '@services/sites';
+import { CoreCourseHelper } from '@features/course/services/course-helper';
 import { NgZone } from '@singletons';
 import { DokimosApi, DokimosPolicy } from '../../services/api';
 import { dokimosNative } from '../../services/native';
@@ -48,7 +49,7 @@ export default class DokimosPreflightPage implements OnInit, OnDestroy {
             this.quizId = quiz.id;
             this.policy = await DokimosApi.policy(quiz.id);
             if (!this.policy?.enabled && !this.destroyed && !this.leaving) {
-                await CoreNavigator.navigateToSitePath(`mod_quiz/${this.courseId}/${this.cmId}`);
+                await CoreCourseHelper.navigateToModule(this.cmId, { courseId: this.courseId, modName: 'quiz' });
             }
         } catch {
             this.error = 'Unable to verify the current policy. Check your connection and try again.';
@@ -145,7 +146,7 @@ export default class DokimosPreflightPage implements OnInit, OnDestroy {
                 throw new Error('The device check was interrupted. Verify your camera before continuing.');
             }
             await this.stopCamera();
-            await CoreNavigator.navigateToSitePath(`mod_quiz/${this.courseId}/${this.cmId}`);
+            await CoreCourseHelper.navigateToModule(this.cmId, { courseId: this.courseId, modName: 'quiz' });
         } catch (error) {
             this.error = error instanceof Error ? error.message : 'The server could not verify this session. Try again.';
         } finally {

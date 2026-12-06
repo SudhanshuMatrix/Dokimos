@@ -1,0 +1,55 @@
+<ion-header>
+    <ion-toolbar>
+        <ion-buttons slot="start"><ion-back-button text="Back" /></ion-buttons>
+        <ion-title><h1>Device verification</h1></ion-title>
+    </ion-toolbar>
+</ion-header>
+<ion-content>
+    <main class="dokimos-shell preflight-shell">
+        <span class="dokimos-eyebrow">A moment to get ready</span>
+        <h2 class="dokimos-heading">Your space. Your focus.</h2>
+        <p class="dokimos-muted">Check your camera and review your institution's policy before the examination timer starts.</p>
+        <core-loading [hideUntil]="!loading">
+            @if (!supported) {
+                <div class="dokimos-card dokimos-error" role="alert">
+                    <h3>Android app required</h3>
+                    <p>This browser cannot provide the required native camera checks and screen protection.
+                        Open this examination in the Dokimos Android app.</p>
+                </div>
+            }
+            @if (error) { <p class="dokimos-card dokimos-error" role="alert">{{ error }}</p> }
+            <section class="dokimos-card">
+                <div class="preflight-symbol"><ion-icon name="fas-user-shield" aria-hidden="true" /></div>
+                <h3>Device and camera</h3>
+                <p class="dokimos-muted">Use a well-lit space. Keep your face visible and make sure nobody else is in view.</p>
+                <div aria-live="polite" class="preflight-status">
+                    @if (ready) { <span class="dokimos-pill">Device check passed</span> }
+                    @else if (cameraStarted) {
+                        <p>{{ faceCount === 1 ? 'Hold still for a moment…' :
+                            faceCount === 0 ? 'Move into view of the camera.' :
+                            faceCount !== undefined ? 'More than one face is visible.' : 'Checking camera…' }}</p>
+                    } @else { <p>Camera check has not started.</p> }
+                </div>
+                <ion-button (click)="check()" [disabled]="!supported || working || !policy || cameraStarted">
+                    {{ working ? 'Checking…' : 'Run device check' }}
+                </ion-button>
+            </section>
+            <section class="dokimos-card">
+                <h3>Understand what is recorded</h3>
+                <p>{{ policy?.notice }}</p>
+                <p class="dokimos-muted">Camera processing stays on your device. Timestamped activity metadata is sent to your
+                    institution for manual review. AI flags do not determine your grade or disqualify you.</p>
+                <p class="dokimos-muted">Retention: {{ policy?.retentiondays }} days. Contact your institution for access,
+                    correction or an accessibility accommodation.</p>
+                <ion-checkbox [(ngModel)]="consent" labelPlacement="end" class="ion-text-wrap">
+                    I have read the examination and privacy policy and agree to this session's checks.
+                </ion-checkbox>
+            </section>
+            <ion-button expand="block" (click)="continue()" [disabled]="!ready || !consent || working">
+                Continue to examination
+                <ion-icon name="fas-arrow-right" slot="end" aria-hidden="true" />
+            </ion-button>
+            <p class="dokimos-muted">The examination begins only when you choose Start attempt on the next screen.</p>
+        </core-loading>
+    </main>
+</ion-content>

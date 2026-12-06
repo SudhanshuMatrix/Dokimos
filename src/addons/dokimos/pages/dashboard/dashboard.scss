@@ -1,0 +1,23 @@
+.dashboard-intro { display: flex; justify-content: space-between; gap: 24px; align-items: center; }
+.dashboard-mark { border-radius: 22px; flex: 0 0 auto; }
+.dashboard-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 28px 0; }
+.dashboard-stats > div { background: var(--dokimos-card); border: 1px solid var(--dokimos-border); padding: 20px; border-radius: 18px; }
+.dashboard-stats strong { display: block; font-size: 2rem; letter-spacing: -.05em; margin-bottom: 6px; }
+.dashboard-stats span { color: var(--dokimos-muted); font-size: .82rem; }
+.dashboard-note { display: flex; gap: 16px; background: var(--dokimos-soft); padding: 14px 20px; border-radius: 16px; align-items: center; }
+.dashboard-note ion-icon { color: var(--ion-color-primary); font-size: 24px; flex-shrink: 0; }
+.dashboard-note p { font-size: .9rem; line-height: 1.6; margin: 0; }
+.dashboard-tools { margin: 28px 0 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+.dashboard-tools ion-segment { width: auto; }
+.dashboard-tools ion-searchbar { flex: 1; min-width: 220px; --box-shadow: none; --border-radius: 12px; }
+.dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 18px; }
+.exam-card { display: flex; flex-direction: column; margin: 8px 0; }
+.exam-card h3 { font-size: 1.25rem; font-weight: 700; margin: 0 0 16px; }
+.exam-course { font-size: .8rem; margin: 18px 0 7px; }
+.exam-facts { display: flex; flex-direction: column; gap: 10px; color: var(--dokimos-muted); font-size: .85rem; margin: 0 0 20px; }
+.exam-facts ion-icon { vertical-align: middle; margin-inline-end: 6px; }
+.exam-card .dokimos-actions { margin-top: auto; }
+.dashboard-empty { text-align: center; padding: 40px 20px; }
+.dashboard-empty ion-icon { font-size: 32px; color: var(--ion-color-primary); }
+.dashboard-footnote { font-size: .8rem; margin-top: 24px; }
+@media (max-width: 480px) { .dashboard-mark { width: 56px; height: 56px; } .dashboard-stats > div { padding: 14px 10px; } }

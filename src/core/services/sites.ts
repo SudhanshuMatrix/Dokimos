@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { dokimosNative } from '@addons/dokimos/services/native';
+import { assertDokimosSiteUrl } from '@addons/dokimos/classes/site-url';
 import { Inject, Injectable, InjectionToken, Optional } from '@angular/core';
 import { Md5 } from 'ts-md5';
 import { timeout } from 'rxjs/operators';
@@ -895,6 +897,7 @@ export class CoreSitesProvider {
         service?: string,
         retry?: boolean,
     ): Promise<CoreSiteUserTokenResponse> {
+        assertDokimosSiteUrl(siteUrl);
         if (!CoreNetwork.isOnline()) {
             throw new CoreNetworkError();
         }
@@ -1836,12 +1839,27 @@ export class CoreSitesProvider {
     async deleteSite(siteId: string): Promise<void> {
         this.logger.debug(`Delete site ${siteId}`);
 
-        if (this.currentSite !== undefined && this.currentSite.id === siteId) {
+        const removingCurrentSite = this.currentSite?.id === siteId;
+        if (removingCurrentSite) {
             this.internalLogout();
         }
 
         const site = await this.getSite(siteId);
+        const native = dokimosNative();
+        if (native) {
+            if (removingCurrentSite) {
+                await native.stop();
+            }
+            await native.secureClearPrefix(`dokimos:${siteId}:`);
+            const pending = await native.pendingEvents();
+            const own = pending.filter(event => event.sessionId.startsWith(`${siteId}:`) ||
+                event.sessionId.startsWith(`preflight:${siteId}:`));
+            if (own.length) {
+                await native.acknowledgeEvents(own.map(event => event.id));
+            }
+        }
 
+        await site.clearDokimosCache();
         await site.deleteDB();
 
         // Site DB deleted, now delete the app from the list of sites.

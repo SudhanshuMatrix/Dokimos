@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { DokimosSensitiveCache } from '@addons/dokimos/classes/sensitive-cache';
+import { dokimosNative } from '@addons/dokimos/services/native';
 import { InAppBrowserObject, InAppBrowserOptions } from '@awesome-cordova-plugins/in-app-browser/ngx';
 
 import { CoreNetwork } from '@services/network';
@@ -206,21 +208,27 @@ export class CoreSite extends CoreAuthenticatedSite {
      * @inheritdoc
      */
     protected async getCacheEntryById(id: string): Promise<CoreSiteWSCacheRecord> {
-        return this.cacheTable.getOneByPrimaryKey({ id });
+        const entry = await this.cacheTable.getOneByPrimaryKey({ id });
+
+        return this.dokimosCache()?.open(entry) ?? entry;
     }
 
     /**
      * @inheritdoc
      */
     protected async getCacheEntriesByKey(key: string): Promise<CoreSiteWSCacheRecord[]> {
-        return this.cacheTable.getMany({ key });
+        const entries = await this.cacheTable.getMany({ key });
+        const protectedCache = this.dokimosCache();
+
+        return protectedCache ? Promise.all(entries.map(entry => protectedCache.open(entry))) : entries;
     }
 
     /**
      * @inheritdoc
      */
     protected async storeCacheEntry(entry: CoreSiteWSCacheRecord): Promise<void> {
-        await this.cacheTable.insert(entry);
+        const protectedCache = this.dokimosCache();
+        await this.cacheTable.insert(protectedCache ? await protectedCache.seal(entry) : entry);
     }
 
     /**
@@ -229,9 +237,42 @@ export class CoreSite extends CoreAuthenticatedSite {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     protected async deleteFromCache(method: string, data: any, preSets: CoreSiteWSPreSets, allCacheKey?: boolean): Promise<void> {
         if (allCacheKey) {
+            await this.clearDokimosCache({ key: preSets.cacheKey });
             await this.cacheTable.delete({ key: preSets.cacheKey });
         } else {
-            await this.cacheTable.deleteByPrimaryKey({ id: this.getCacheId(method, data) });
+            const id = this.getCacheId(method, data);
+            await this.clearDokimosCache({ id });
+            await this.cacheTable.deleteByPrimaryKey({ id });
+        }
+    }
+
+    /** Native examination caches are encrypted separately from Moodle's general SQLite cache. */
+    protected dokimosCache(): DokimosSensitiveCache | undefined {
+        const native = dokimosNative();
+        if (!native) {
+            return undefined;
+        }
+
+        return new DokimosSensitiveCache({
+            get: key => native.secureGet(key),
+            set: (key, value) => native.secureSet(key, value),
+            remove: key => native.secureRemove(key),
+        }, this.id);
+    }
+
+    /**
+     * Remove encrypted examination cache payloads alongside their SQLite pointers.
+     *
+     * @param conditions
+     */
+    async clearDokimosCache(conditions: Partial<CoreSiteWSCacheRecord> = {}): Promise<void> {
+        const protectedCache = this.dokimosCache();
+        if (!protectedCache) {
+            return;
+        }
+        const entries = await this.cacheTable.getMany(conditions);
+        for (const entry of entries) {
+            await protectedCache.remove(entry);
         }
     }
 
@@ -279,6 +320,7 @@ export class CoreSite extends CoreAuthenticatedSite {
             params['componentId'] = componentId;
         }
 
+        await this.clearDokimosCache(params);
         await this.cacheTable.delete(params);
     }
 

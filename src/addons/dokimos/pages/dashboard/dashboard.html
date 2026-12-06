@@ -1,0 +1,84 @@
+<ion-header>
+    <ion-toolbar>
+        <ion-title><h1>Dokimos</h1></ion-title>
+        <ion-buttons slot="end">
+            <ion-button (click)="load(true)" [disabled]="loading" aria-label="Refresh examinations">
+                <ion-icon name="fas-arrows-rotate" slot="icon-only" aria-hidden="true" />
+            </ion-button>
+        </ion-buttons>
+    </ion-toolbar>
+</ion-header>
+<ion-content>
+    <main class="dokimos-shell">
+        <div class="dashboard-intro">
+            <div>
+                <span class="dokimos-eyebrow">Your examination space</span>
+                <h2 class="dokimos-heading">Ready when you are<span *ngIf="userName">, {{ userName }}</span>.</h2>
+                <p class="dokimos-muted">Knowledge put to the test. <span>{{ siteName }}</span></p>
+            </div>
+            <img class="dashboard-mark" src="assets/icon/icon.png" alt="Dokimos" width="80" height="80">
+        </div>
+        <div class="dashboard-stats" aria-label="Examination counts">
+            <div><strong>{{ exams.length }}</strong><span>Examinations</span></div>
+            <div><strong>{{ upcomingCount }}</strong><span>Upcoming</span></div>
+            <div><strong>{{ availableCount }}</strong><span>Within access window</span></div>
+        </div>
+        <section class="dashboard-note">
+            <ion-icon name="fas-shield-halved" aria-hidden="true" />
+            <p>Your work matters. Save regularly, check your connection and read the instructions before each examination.</p>
+        </section>
+        <div class="dashboard-tools">
+            <ion-segment [(ngModel)]="filter" aria-label="Examination filter">
+                <ion-segment-button value="all"><ion-label>All exams</ion-label></ion-segment-button>
+                <ion-segment-button value="upcoming"><ion-label>Upcoming</ion-label></ion-segment-button>
+            </ion-segment>
+            <ion-searchbar [(ngModel)]="search" placeholder="Find an examination" aria-label="Find an examination" />
+        </div>
+        @if (error) {
+            <div class="dokimos-card dokimos-error" role="alert">
+                <p>{{ error }}</p><ion-button (click)="load(true)">Try again</ion-button>
+            </div>
+        }
+        @if (syncWarning) { <p class="dokimos-card" role="status">{{ syncWarning }}</p> }
+        <core-loading [hideUntil]="!loading">
+            @if (!visibleExams.length && !error) {
+                <section class="dokimos-card dashboard-empty">
+                    <ion-icon name="fas-clipboard-list" aria-hidden="true" />
+                    <h3>No examinations to show</h3>
+                    <p class="dokimos-muted">Your examinations appear here once your institution makes them available.</p>
+                </section>
+            }
+            <div class="dashboard-grid">
+                @for (exam of visibleExams; track exam.id) {
+                    <article class="dokimos-card exam-card">
+                        <div class="exam-card-meta"><span class="dokimos-pill">{{ state(exam) }}</span></div>
+                        <p class="dokimos-muted exam-course">{{ exam.courseName }}</p>
+                        <h3><core-format-text [text]="exam.name" contextLevel="module" [contextInstanceId]="exam.coursemodule" /></h3>
+                        <div class="exam-facts">
+                            <span><ion-icon name="far-clock" aria-hidden="true" />
+                                {{ exam.timelimit ? ((exam.timelimit / 60) + ' min') : 'No overall time limit' }}</span>
+                            @if (exam.timeopen) {
+                                <span>Opens {{ exam.timeopen * 1000 | coreFormatDate:'strftimedatetimeshort' }}</span>
+                            }
+                            @if (exam.timeclose) {
+                                <span>Closes {{ exam.timeclose * 1000 | coreFormatDate:'strftimedatetimeshort' }}</span>
+                            }
+                        </div>
+                        <div class="dokimos-actions">
+                            <ion-button (click)="open(exam)" [attr.aria-label]="'Instructions for ' + exam.name">
+                                View examination <ion-icon name="fas-arrow-right" slot="end" aria-hidden="true" />
+                            </ion-button>
+                            <ion-button fill="clear" (click)="results(exam)">Attempts &amp; results</ion-button>
+                        </div>
+                    </article>
+                }
+            </div>
+        </core-loading>
+        <p class="dokimos-muted dashboard-footnote">Times follow your Moodle profile time zone.
+            Your institution's server confirms access.</p>
+        @if (hasWorkspace) {
+            <ion-button fill="clear" (click)="examinerWorkspace()">Institution workspace</ion-button>
+            <p class="dokimos-muted">Examiner and administrator tools require the corresponding Moodle permissions.</p>
+        }
+    </main>
+</ion-content>

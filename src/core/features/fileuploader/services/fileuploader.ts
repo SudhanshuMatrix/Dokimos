@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { dokimosNative } from '@addons/dokimos/services/native';
+import { DokimosExamRuntime } from '@addons/dokimos/services/exam-runtime';
+
 import { Injectable } from '@angular/core';
 import { CameraOptions } from '@awesome-cordova-plugins/camera/ngx';
 import { FileEntry } from '@awesome-cordova-plugins/file/ngx';
@@ -26,7 +29,7 @@ import { CoreMimetype } from '@static/mimetype';
 import { CoreTime } from '@static/time';
 import { CoreUtils } from '@static/utils';
 import { CoreWSFile, CoreWSFileUploadOptions, CoreWSUploadFileResult } from '@services/ws';
-import { makeSingleton, Translate, MediaCapture, Camera } from '@singletons';
+import { makeSingleton, Translate, MediaCapture, Camera, NgZone } from '@singletons';
 import { CoreLogger } from '@static/logger';
 import { CoreError } from '@classes/errors/error';
 import { CoreSite } from '@classes/sites/site';
@@ -377,12 +380,33 @@ export class CoreFileUploaderProvider {
      * @param options Options.
      * @returns Promise resolved with the result.
      */
-    getPicture(options: CameraOptions): Promise<string> {
+    async getPicture(options: CameraOptions): Promise<string> {
         this.onGetPicture.next(true);
+        const session = DokimosExamRuntime.session;
+        const policy = session?.policy;
+        const protectedAttempt = !!policy?.requirecamera && !policy.exempt;
+        const native = dokimosNative();
+        try {
+            if (protectedAttempt) {
+                await native?.pauseCamera();
+            }
 
-        return Camera.getPicture(options).finally(() => {
+            return await Camera.getPicture(options);
+        } finally {
             this.onGetPicture.next(false);
-        });
+            if (protectedAttempt && DokimosExamRuntime.session === session) {
+                try {
+                    await native?.resumeCamera();
+                } catch {
+                    // A monitoring failure must not discard a successfully captured answer photograph.
+                    NgZone.run(() => DokimosExamRuntime.status.next({
+                        ...DokimosExamRuntime.status.value,
+                        protectionLost: true,
+                        message: 'Camera monitoring could not resume. Retry protection before continuing.',
+                    }));
+                }
+            }
+        }
     }
 
     /**

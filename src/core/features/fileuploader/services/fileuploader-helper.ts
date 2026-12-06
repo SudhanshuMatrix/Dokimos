@@ -627,7 +627,9 @@ export class CoreFileUploaderHelperProvider {
         this.logger.debug('Trying to capture an image with camera');
 
         const options: CameraOptions = {
-            quality: 50,
+            quality: 75,
+            targetWidth: 1920,
+            targetHeight: 1920,
             destinationType: Camera.DestinationType.FILE_URI,
             correctOrientation: true,
         };
