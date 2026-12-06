@@ -55,6 +55,7 @@ import { CoreToasts } from '@services/overlays/toasts';
 import { CorePromiseUtils } from '@static/promise-utils';
 import { convertTextToHTMLElement } from '@/core/utils/create-html-element';
 import { CoreKeyboard } from '@static/keyboard';
+import { CorePromisedValue } from '@classes/promised-value';
 
 /**
  * Component that displays a rich text editor.
@@ -102,6 +103,8 @@ export class CoreEditorRichTextEditorComponent implements AfterViewInit, OnDestr
     protected labelObserver?: MutationObserver;
     protected setContentId = 0;
     protected readonly height = signal(CoreEditorRichTextEditorComponent.MAX_HEIGHT);
+    protected readonly initialized = new CorePromisedValue<void>();
+    protected destroyed = false;
 
     // Autosave.
     protected pageInstance: string;
@@ -115,6 +118,7 @@ export class CoreEditorRichTextEditorComponent implements AfterViewInit, OnDestr
     protected content = inject(IonContent);
 
     constructor() {
+        CoreDirectivesRegistry.register(this.element, this);
          // Generate a "unique" ID based on timestamp.
         this.pageInstance = `app_${Date.now()}`;
 
@@ -137,6 +141,31 @@ export class CoreEditorRichTextEditorComponent implements AfterViewInit, OnDestr
         // Don't emit event so our valueChanges doesn't get notified by this change.
         this.control?.setValue(null, { emitEvent: false });
         this.contentChanged.emit(null);
+    }
+
+    /**
+     * Restore an explicitly approved form value without writing an additional offline editor draft.
+     * Both the editor implementation and the real Angular control must receive the restored content.
+     *
+     * @param content Previously saved form value.
+     */
+    async restoreFormValue(content: string): Promise<void> {
+        await this.initialized;
+        if (this.destroyed || !this.control || this.control.disabled) {
+            throw new Error('The answer editor is no longer editable.');
+        }
+        await this.setContent(content);
+        if (this.destroyed) {
+            throw new Error('The answer editor was closed during recovery.');
+        }
+        NgZone.run(() => {
+            // emitEvent:false avoids onControlValueChange's separate offline draft store.
+            // Model-to-view updates remain enabled, including the editor's hidden form input.
+            this.control?.setValue(content, { emitEvent: false });
+            this.control?.markAsDirty();
+            this.contentChanged.emit(content);
+            this.element.dispatchEvent(new Event('coreEditorInput', { bubbles: true, composed: true }));
+        });
     }
 
     /**
@@ -174,6 +203,8 @@ export class CoreEditorRichTextEditorComponent implements AfterViewInit, OnDestr
                 this.control?.markAsDirty();
                 this.contentChanged.emit(content);
             }
+            // Editor mutation observers do not necessarily produce a bubbling native input event.
+            this.element.dispatchEvent(new Event('coreEditorInput', { bubbles: true, composed: true }));
         });
     }
 
@@ -206,12 +237,17 @@ export class CoreEditorRichTextEditorComponent implements AfterViewInit, OnDestr
         this.controlSubscription = this.control?.valueChanges.subscribe((newValue) => {
             this.onControlValueChange(newValue);
         });
+        this.initialized.resolve();
     }
 
     /**
      * @inheritdoc
      */
     ngOnDestroy(): void {
+        this.destroyed = true;
+        if (!this.initialized.isSettled()) {
+            this.initialized.resolve();
+        }
         this.resizeListener?.off();
         this.controlSubscription?.unsubscribe();
         this.resetObserver?.off();
