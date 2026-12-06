@@ -237,7 +237,7 @@ public final class DokimosPlugin extends CordovaPlugin {
             sessionId = requestedId;
             beganAt = SystemClock.elapsedRealtime();
             timestampAnchor = options.optLong("serverTimeMs", System.currentTimeMillis());
-            if (timestampAnchor < 946684800000L || timestampAnchor > 4102444800000L) {
+            if (options.has("serverTimeMs") && (timestampAnchor < 946684800000L || timestampAnchor > 4102444800000L)) {
                 throw new IllegalArgumentException("Invalid server time anchor");
             }
             lastStatus = 0;
