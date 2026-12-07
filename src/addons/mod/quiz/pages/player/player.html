@@ -28,8 +28,9 @@
         <span>{{ dokimosAnswerStatus | async }}</span>
         @if (dokimosRuntime.status | async; as protection) {
             @if (protection.active) {
-                <span>{{ protection.message }}</span>
-                @if (protection.protectionLost) {
+                <span [attr.role]="protection.warningcount || protection.locked ? 'alert' : null">{{ protection.message }}</span>
+                @if (protection.warningcount) { <span>Face alerts: {{ protection.warningcount }} / 3</span> }
+                @if (protection.protectionLost && !protection.locked) {
                     <ion-button size="small" (click)="retryDokimosProtection()">Retry protection</ion-button>
                 }
                 @if (protection.remaining !== undefined) {
@@ -47,6 +48,27 @@
 </ion-header>
 <ion-content class="limited-width">
     <core-loading [hideUntil]="loaded" class="has-spacer">
+        @if ((dokimosRuntime.status | async)?.locked) {
+            <ion-card role="alert">
+                <ion-card-header><ion-card-title>Test locked</ion-card-title></ion-card-header>
+                <ion-card-content>
+                    <p>Your saved answers are preserved. The exam timer continues while this attempt is locked.</p>
+                    @if ((dokimosRuntime.status | async)?.ended) {
+                        <p>This attempt has ended. An unlock code cannot extend its deadline. Contact your teacher.</p>
+                    } @else {
+                    <p>Ask the teacher who created this test for a one-use unlock code for your attempt.</p>
+                    <ion-input label="One-use unlock code" labelPlacement="stacked" type="password" name="dokimosunlocktoken"
+                        autocomplete="one-time-code" autocapitalize="off" [maxlength]="128"
+                        [(ngModel)]="dokimosUnlockCode" [ngModelOptions]="{standalone: true}" [disabled]="dokimosUnlockBusy" />
+                    <ion-button expand="block" (click)="unlockDokimosAttempt()"
+                        [disabled]="dokimosUnlockBusy || !dokimosUnlockCode.trim()">Unlock and verify device</ion-button>
+                    <p>The code expires after one use. A new code is needed for another student or another lock.</p>
+                    }
+                </ion-card-content>
+            </ion-card>
+        }
+        <div [hidden]="(dokimosRuntime.status | async)?.locked"
+            [attr.inert]="(dokimosRuntime.status | async)?.locked ? '' : null">
         <!-- Button to start attempting. -->
         @if (!attempt) {
             <ion-button expand="block" class="ion-margin" (click)="start()">
@@ -60,7 +82,7 @@
                 (ionInput)="saveLocalDraft()" (ionChange)="saveLocalDraft()"
                 (coreEditorInput)="saveLocalDraft()"
                 [attr.inert]="restoringDraft || (dokimosPrepared && (!(dokimosRuntime.status | async)?.active ||
-                    (dokimosRuntime.status | async)?.protectionLost)) ? '' : null">
+                    (dokimosRuntime.status | async)?.protectionLost || (dokimosRuntime.status | async)?.locked)) ? '' : null">
                 <ng-container *ngFor="let question of questions">
                     <addon-mod-quiz-question-card [question]="question">
                         <core-question class="ion-text-wrap" [question]="question" [component]="component" [componentId]="cmId"
@@ -204,5 +226,6 @@
                 </div>
             </div>
         }
+        </div>
     </core-loading>
 </ion-content>

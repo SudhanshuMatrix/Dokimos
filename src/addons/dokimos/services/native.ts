@@ -1,5 +1,7 @@
 // Copyright 2026 Dokimos contributors. Licensed under the Apache License, Version 2.0.
 
+import { dokimosBrowser } from './browser';
+
 export type DokimosNativeEvent = {
     id: string;
     type: string;
@@ -27,12 +29,14 @@ export type DokimosNativeBridge = {
 };
 
 /**
- * No browser fallback may claim native security or persist unencrypted examination answers.
+ * Prefer Android protections; supported browsers use local inference and encrypted storage
+ * with explicitly limited capabilities (no native screenshot or kiosk protection).
  *
- * @returns Native plugin when initialized on Android.
+ * @returns Android plugin or the supported browser protection bridge.
  */
 export function dokimosNative(): DokimosNativeBridge | undefined {
-    return (window as unknown as { cordova?: { plugins?: { dokimos?: DokimosNativeBridge } } }).cordova?.plugins?.dokimos;
+    return (window as unknown as { cordova?: { plugins?: { dokimos?: DokimosNativeBridge } } }).cordova?.plugins?.dokimos ??
+        dokimosBrowser();
 }
 
 /**

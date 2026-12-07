@@ -39,11 +39,21 @@ final class api_test extends \externallib_advanced_testcase {
         $generator->enrol_user($this->student->id, $this->course->id, 'student');
         $generator->enrol_user($this->otherstudent->id, $this->course->id, 'student');
         $generator->enrol_user($this->teacher->id, $this->course->id, 'editingteacher');
+        $this->setUser($this->teacher);
         $this->quiz = $generator->create_module('quiz', [
             'course' => $this->course->id, 'name' => 'Dokimos assessment',
             'timelimit' => 900, 'timeclose' => time() + 3600, 'sumgrades' => 1,
             'grade' => 100, 'overduehandling' => 'autosubmit',
         ]);
+        // Some Moodle data generators bypass the UI module-creation event. Exercise the
+        // real observer dispatch explicitly when that fast fixture path is used.
+        if (!sessions::get_owner((int)$this->quiz->id)) {
+            \core\event\course_module_created::create([
+                'objectid' => $this->quiz->cmid, 'context' => \context_module::instance($this->quiz->cmid),
+                'other' => ['modulename' => 'quiz', 'instanceid' => $this->quiz->id, 'name' => $this->quiz->name],
+            ])->trigger();
+        }
+        $this->setAdminUser();
         $questions = $generator->get_plugin_generator('core_question');
         $category = $questions->create_question_category();
         $question = $questions->create_question('shortanswer', 'frogtoad', ['category' => $category->id]);
@@ -166,8 +176,8 @@ final class api_test extends \externallib_advanced_testcase {
         $this->assertSame($attemptid, $session['attemptid']);
         $this->assertSame('inprogress', $session['state']);
         $this->assertEquals(1, $DB->count_records('local_dokimos_session'));
-        $data = mod_quiz_external::get_attempt_data($attemptid, 0, $preflight);
-        $this->assertCount(1, $data['questions']);
+        $this->assertTrue($session['locked']);
+        $this->assertSame('heartbeat_timeout', $session['lockreason']);
     }
 
     public function test_unbound_grant_cannot_bind_to_a_start_after_its_expiry(): void {
@@ -460,4 +470,362 @@ final class api_test extends \externallib_advanced_testcase {
         $this->assertSame(3, $live[0]['flagcount']);
         $this->assertSame('inprogress', $DB->get_field('quiz_attempts', 'state', ['id' => $attemptid]));
     }
+    public function test_quiz_creator_is_recorded_when_the_module_is_created(): void {
+        $owner = sessions::get_owner((int)$this->quiz->id);
+        $this->assertNotNull($owner);
+        $this->assertEquals($this->teacher->id, $owner->userid);
+    }
+
+    public function test_returning_heartbeat_cannot_erase_an_elapsed_absence(): void {
+        global $DB;
+        [$attemptid, $session, $grant] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $session['id']]);
+        $snapshot = api::get_session($attemptid, true);
+        $this->assertTrue($snapshot['locked']);
+        $this->assertSame('heartbeat_timeout', $snapshot['lockreason']);
+        $this->assertTrue(api::open_session($attemptid, self::DEVICE, '1', $grant)['locked']);
+        $this->assertLessThanOrEqual(time() - 300,
+            $DB->get_field('local_dokimos_session', 'lastseen', ['id' => $session['id']]));
+    }
+
+    public function test_background_presence_expires_without_event_upload_renewing_heartbeat(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $hidden = api::set_presence($attemptid, false);
+        $this->assertGreaterThan(0, $hidden['backgroundsince']);
+        $seen = $DB->get_field('local_dokimos_session', 'lastseen', ['id' => $session['id']]);
+        api::append_events($session['id'], [$this->event()]);
+        $this->assertEquals($seen, $DB->get_field('local_dokimos_session', 'lastseen', ['id' => $session['id']]));
+        $this->assertSame(0, api::get_session($attemptid, false)['warningcount']);
+        $DB->set_field('local_dokimos_session', 'backgroundsince', time() - 300, ['id' => $session['id']]);
+        $DB->set_field('local_dokimos_session', 'lastseen', time(), ['id' => $session['id']]);
+        $locked = api::set_presence($attemptid, true);
+        $this->assertTrue($locked['locked']);
+        $this->assertSame('background_timeout', $locked['lockreason']);
+    }
+
+    public function test_explicit_presence_wins_same_second_delayed_lifecycle_event(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        api::set_presence($attemptid, true);
+        $at = (int)$DB->get_field('local_dokimos_session', 'presenceat', ['id' => $session['id']]);
+        $event = $this->event('same-second-bg-0123456789', 'app_backgrounded');
+        $event['occurredat'] = $at;
+        api::append_events($session['id'], [$event]);
+        $this->assertEquals(0, $DB->get_field('local_dokimos_session', 'backgroundsince', ['id' => $session['id']]));
+    }
+
+    public function test_only_three_distinct_duration_confirmed_foreground_face_events_lock(): void {
+        [$attemptid, $session] = $this->start();
+        $short = $this->event('short-event-0123456789');
+        $short['details'] = '{"durationms":999,"source":"native"}';
+        api::append_events($session['id'], [$short]);
+        $this->assertSame(0, api::get_session($attemptid)['warningcount']);
+        $first = $this->event('confirmed-event-012345-1');
+        api::append_events($session['id'], [$first]);
+        api::append_events($session['id'], [$first]);
+        $this->assertSame(1, api::get_session($attemptid)['warningcount']);
+        api::append_events($session['id'], [$this->event('confirmed-event-012345-2')]);
+        $this->assertFalse(api::get_session($attemptid)['locked']);
+        api::append_events($session['id'], [$this->event('confirmed-event-012345-3')]);
+        $snapshot = api::get_session($attemptid);
+        $this->assertTrue($snapshot['locked']);
+        $this->assertSame(3, $snapshot['warningcount']);
+        $this->assertSame('face_anomalies', $snapshot['lockreason']);
+    }
+
+    public function test_core_read_cannot_bypass_lock_after_policy_is_disabled_or_exemption_added(): void {
+        global $DB;
+        [$attemptid, $session, $grant, $preflight] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 301, ['id' => $session['id']]);
+        $this->setUser($this->teacher);
+        policy::save((int)$this->quiz->id, ['enabled' => false]);
+        $DB->insert_record('local_dokimos_exemption', (object)[
+            'quizid' => $this->quiz->id, 'userid' => $this->student->id,
+            'contextid' => \context_module::instance($this->quiz->cmid)->id,
+            'expires' => 0, 'createdby' => $this->teacher->id, 'timecreated' => time(),
+        ]);
+        $this->setUser($this->student);
+        $this->expectException(\moodle_exception::class);
+        mod_quiz_external::get_attempt_data($attemptid, 0, $preflight);
+    }
+
+    public function test_creator_authorization_preserves_saved_answer_and_original_deadline(): void {
+        global $DB;
+        [$attemptid, $session, $grant, $preflight] = $this->start();
+        $attempt = quiz_attempt::create($attemptid);
+        $question = $attempt->get_question_attempt(1);
+        $prefix = $question->get_field_prefix();
+        $answers = [['name' => 'slots', 'value' => '1'],
+            ['name' => $prefix . ':sequencecheck', 'value' => (string)$question->get_sequence_check_count()],
+            ['name' => $prefix . 'answer', 'value' => 'frog']];
+        $this->assertTrue(mod_quiz_external::save_attempt($attemptid, $answers, $preflight)['status']);
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 301, ['id' => $session['id']]);
+        $this->assertTrue(api::get_session($attemptid)['locked']);
+        $this->setUser($this->teacher);
+        $authorization = api::issue_unlock($session['id']);
+        $this->assertSame(64, strlen($authorization['token']));
+        $stored = $DB->get_record('local_dokimos_unlock', ['sessionid' => $session['id']], '*', MUST_EXIST);
+        $this->assertSame(hash('sha256', $authorization['token']), $stored->tokenhash);
+        $this->assertNotSame($authorization['token'], $stored->tokenhash);
+        $this->setUser($this->student);
+        $unlocked = api::redeem_unlock($session['id'], $authorization['token']);
+        $this->assertFalse($unlocked['locked']);
+        $this->assertSame(0, $unlocked['warningcount']);
+        $this->assertSame($session['deadline'], $unlocked['deadline']);
+        $summary = mod_quiz_external::get_attempt_summary($attemptid, $preflight);
+        $this->assertSame('complete', $summary['questions'][0]['state']);
+        $this->assertSame('frog', quiz_attempt::create($attemptid)->get_question_attempt(1)->get_last_qt_var('answer'));
+        $this->assertFalse($DB->record_exists('quiz_grades', ['quiz' => $this->quiz->id]));
+        $this->assertGreaterThan(0, $DB->get_field('local_dokimos_unlock', 'usedat', ['id' => $stored->id]));
+        $this->expectException(\moodle_exception::class);
+        api::redeem_unlock($session['id'], $authorization['token']);
+    }
+
+    public function test_other_teacher_and_site_admin_cannot_issue_for_another_creator(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 301, ['id' => $session['id']]);
+        api::get_session($attemptid);
+        $otherteacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($otherteacher->id, $this->course->id, 'editingteacher');
+        foreach ([$otherteacher, get_admin()] as $user) {
+            $this->setUser($user);
+            try { api::issue_unlock($session['id']); $this->fail('Only the exact creator may issue a code.'); }
+            catch (\moodle_exception $error) { $this->assertSame('unlockcore_notcreator', $error->errorcode); }
+        }
+    }
+
+    public function test_issuing_a_new_code_revokes_the_old_code(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 301, ['id' => $session['id']]);
+        api::get_session($attemptid);
+        $this->setUser($this->teacher);
+        $first = api::issue_unlock($session['id']);
+        $second = api::issue_unlock($session['id']);
+        $this->setUser($this->student);
+        try { api::redeem_unlock($session['id'], $first['token']); $this->fail('Revoked code accepted.'); }
+        catch (\moodle_exception $error) { $this->assertSame('unlockcore_invalidtoken', $error->errorcode); }
+        $this->assertFalse(api::redeem_unlock($session['id'], $second['token'])['locked']);
+    }
+
+    public function test_expired_codes_and_cross_student_redemption_are_rejected(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 301, ['id' => $session['id']]);
+        api::get_session($attemptid);
+        $this->setUser($this->teacher);
+        $code = api::issue_unlock($session['id']);
+        $this->setUser($this->otherstudent);
+        try { api::redeem_unlock($session['id'], $code['token']); $this->fail('Another student redeemed a code.'); }
+        catch (\moodle_exception $error) { $this->assertFalse(api::get_policy($this->quiz->id)['canreview']); }
+        $DB->set_field('local_dokimos_unlock', 'expires', time() - 1, ['sessionid' => $session['id']]);
+        $this->setUser($this->student);
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('unlockcore_invalidtoken', 'local_dokimos'));
+        api::redeem_unlock($session['id'], $code['token']);
+    }
+
+    public function test_unlock_rejects_an_elapsed_moodle_deadline_without_extending_time(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'locked', 1, ['id' => $session['id']]);
+        $DB->set_field('quiz_attempts', 'timestart', time() - 1000, ['id' => $attemptid]);
+        $this->setUser($this->teacher);
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('sessionclosed', 'local_dokimos'));
+        api::issue_unlock($session['id']);
+    }
+
+    public function test_cron_locks_absent_sessions_without_finishing_moodle_attempts(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $session['id']]);
+        $this->assertSame(1, protection::expire(time()));
+        $this->assertEquals(1, $DB->get_field('local_dokimos_session', 'locked', ['id' => $session['id']]));
+        $this->assertSame('inprogress', $DB->get_field('quiz_attempts', 'state', ['id' => $attemptid]));
+    }
+
+    public function test_old_anomalies_do_not_relock_after_one_use_unlock(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $old = $this->event('delayed-old-event-012345');
+        $old['occurredat'] = time() - 20;
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 301, ['id' => $session['id']]);
+        api::get_session($attemptid);
+        $this->setUser($this->teacher);
+        $code = api::issue_unlock($session['id']);
+        $this->setUser($this->student);
+        api::redeem_unlock($session['id'], $code['token']);
+        api::append_events($session['id'], [$old]);
+        $snapshot = api::get_session($attemptid);
+        $this->assertFalse($snapshot['locked']);
+        $this->assertSame(0, $snapshot['warningcount']);
+    }
+
+    public function test_only_admin_can_explicitly_assign_an_unowned_legacy_quiz(): void {
+        global $DB;
+        $DB->delete_records('local_dokimos_owner', ['quizid' => $this->quiz->id]);
+        $this->setUser($this->teacher);
+        try { sessions::assign_owner($this->quiz->id, $this->teacher->id); $this->fail('Teacher self-adoption accepted.'); }
+        catch (\required_capability_exception $error) { $this->assertNull(sessions::get_owner($this->quiz->id)); }
+        $this->setAdminUser();
+        sessions::assign_owner($this->quiz->id, $this->teacher->id);
+        $this->assertEquals($this->teacher->id, sessions::get_owner($this->quiz->id)->userid);
+    }
+
+    public function test_core_save_cannot_overwrite_an_answer_while_locked(): void {
+        global $DB;
+        [$attemptid, $session, $grant, $preflight] = $this->start();
+        $question = quiz_attempt::create($attemptid)->get_question_attempt(1);
+        $prefix = $question->get_field_prefix();
+        $answers = [['name' => 'slots', 'value' => '1'],
+            ['name' => $prefix . ':sequencecheck', 'value' => (string)$question->get_sequence_check_count()],
+            ['name' => $prefix . 'answer', 'value' => 'frog']];
+        $this->assertTrue(mod_quiz_external::save_attempt($attemptid, $answers, $preflight)['status']);
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $session['id']]);
+        $answers[1]['value'] = (string)quiz_attempt::create($attemptid)->get_question_attempt(1)->get_sequence_check_count();
+        $answers[2]['value'] = 'toad';
+        try { mod_quiz_external::save_attempt($attemptid, $answers, $preflight); $this->fail('Locked answer save accepted.'); }
+        catch (\moodle_exception $error) {
+            $this->assertSame('frog', quiz_attempt::create($attemptid)->get_question_attempt(1)->get_last_qt_var('answer'));
+            $this->assertFalse($DB->record_exists('quiz_grades', ['quiz' => $this->quiz->id]));
+        }
+    }
+
+    public function test_code_is_bound_to_the_intended_student_attempt(): void {
+        global $DB;
+        [$firstattempt, $firstsession] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $firstsession['id']]);
+        api::get_session($firstattempt);
+        $this->setUser($this->teacher);
+        $code = api::issue_unlock($firstsession['id']);
+        $this->setUser($this->otherstudent);
+        [$secondattempt, $secondsession] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $secondsession['id']]);
+        api::get_session($secondattempt);
+        try { api::redeem_unlock($secondsession['id'], $code['token']); $this->fail('Another attempt accepted the code.'); }
+        catch (\moodle_exception $error) { $this->assertSame('unlockcore_invalidtoken', $error->errorcode); }
+        $this->assertEquals(0, $DB->get_field('local_dokimos_unlock', 'usedat', ['sessionid' => $firstsession['id']]));
+        $this->assertTrue(api::get_session($secondattempt)['locked']);
+    }
+
+    public function test_redemption_failures_are_rate_limited_and_window_expires(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $session['id']]);
+        api::get_session($attemptid);
+        $this->setUser($this->teacher);
+        $code = api::issue_unlock($session['id']);
+        $this->setUser($this->student);
+        for ($i = 0; $i < 10; $i++) {
+            try { api::redeem_unlock($session['id'], str_repeat('0', 64)); $this->fail('Invalid code accepted.'); }
+            catch (\moodle_exception $error) { $this->assertSame('unlockcore_invalidtoken', $error->errorcode); }
+        }
+        try { api::redeem_unlock($session['id'], $code['token']); $this->fail('Rate limit bypassed.'); }
+        catch (\moodle_exception $error) { $this->assertSame('ratelimited', $error->errorcode); }
+        $DB->set_field('local_dokimos_session', 'unlockwindow', time() - 300, ['id' => $session['id']]);
+        $this->assertFalse(api::redeem_unlock($session['id'], $code['token'])['locked']);
+    }
+
+    public function test_creator_can_redeem_once_but_used_code_cannot_unlock_a_later_interruption(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $session['id']]);
+        api::get_session($attemptid);
+        $this->setUser($this->teacher);
+        $code = api::issue_unlock($session['id']);
+        $this->assertFalse(api::redeem_unlock($session['id'], $code['token'])['locked']);
+        $this->assertEquals($this->teacher->id,
+            $DB->get_field('local_dokimos_unlock', 'usedby', ['sessionid' => $session['id']]));
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $session['id']]);
+        $this->assertTrue(sessions::can_issue_unlock($session['id']));
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('unlockcore_invalidtoken', 'local_dokimos'));
+        api::redeem_unlock($session['id'], $code['token']);
+    }
+
+    public function test_issuance_is_rate_limited_per_creator_and_attempt(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $session['id']]);
+        api::get_session($attemptid);
+        $this->setUser($this->teacher);
+        for ($i = 0; $i < 10; $i++) { api::issue_unlock($session['id']); }
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('ratelimited', 'local_dokimos'));
+        api::issue_unlock($session['id']);
+    }
+
+    public function test_finished_attempt_cannot_be_unlocked(): void {
+        global $DB;
+        [$attemptid, $session, $grant, $preflight] = $this->start();
+        mod_quiz_external::process_attempt($attemptid, [], true, false, $preflight);
+        $DB->set_field('local_dokimos_session', 'locked', 1, ['id' => $session['id']]);
+        $this->setUser($this->teacher);
+        $this->assertFalse(sessions::can_issue_unlock($session['id']));
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('sessionclosed', 'local_dokimos'));
+        api::issue_unlock($session['id']);
+    }
+
+    public function test_owner_reassignment_revokes_outstanding_codes_and_requires_a_teacher(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $session['id']]);
+        api::get_session($attemptid);
+        $this->setUser($this->teacher);
+        $code = api::issue_unlock($session['id']);
+        $otherteacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($otherteacher->id, $this->course->id, 'editingteacher');
+        $this->setAdminUser();
+        try { sessions::assign_owner($this->quiz->id, $this->student->id); $this->fail('Student assigned creator privileges.'); }
+        catch (\invalid_parameter_exception $error) { $this->assertEquals($this->teacher->id, sessions::get_owner($this->quiz->id)->userid); }
+        sessions::assign_owner($this->quiz->id, $otherteacher->id);
+        $this->setUser($this->student);
+        $this->expectException(\moodle_exception::class);
+        $this->expectExceptionMessage(get_string('unlockcore_invalidtoken', 'local_dokimos'));
+        api::redeem_unlock($session['id'], $code['token']);
+    }
+
+    public function test_retention_removes_codes_without_deleting_quiz_answers(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $session['id']]);
+        api::get_session($attemptid);
+        $this->setUser($this->teacher);
+        api::issue_unlock($session['id']);
+        retention::delete_session($session['id']);
+        $this->assertFalse($DB->record_exists('local_dokimos_unlock', ['sessionid' => $session['id']]));
+        $this->assertTrue($DB->record_exists('quiz_attempts', ['id' => $attemptid]));
+    }
+
+    public function test_delayed_camera_events_from_background_are_not_counted_after_resume(): void {
+        [$attemptid, $session] = $this->start();
+        api::append_events($session['id'], [$this->event('foreground-before-bg-0123')]);
+        $this->assertSame(1, api::get_session($attemptid)['warningcount']);
+        api::set_presence($attemptid, false);
+        $hidden = $this->event('background-delayed-012345');
+        api::set_presence($attemptid, true);
+        api::append_events($session['id'], [$hidden]);
+        $this->assertSame(1, api::get_session($attemptid)['warningcount']);
+    }
+
+    public function test_privacy_erasure_revokes_creator_codes_without_reassigning_ownership(): void {
+        global $DB;
+        [$attemptid, $session] = $this->start();
+        $DB->set_field('local_dokimos_session', 'lastseen', time() - 300, ['id' => $session['id']]);
+        api::get_session($attemptid);
+        $this->setUser($this->teacher);
+        api::issue_unlock($session['id']);
+        $context = \context_module::instance($this->quiz->cmid);
+        $approved = new \core_privacy\local\request\approved_contextlist($this->teacher, 'local_dokimos', [$context->id]);
+        \local_dokimos\privacy\provider::delete_data_for_user($approved);
+        $this->assertEquals(0, sessions::get_owner($this->quiz->id)->userid);
+        $this->assertEquals(1, $DB->get_field('local_dokimos_unlock', 'revoked', ['sessionid' => $session['id']]));
+        $this->assertEquals(0, $DB->get_field('local_dokimos_unlock', 'issuedby', ['sessionid' => $session['id']]));
+        $this->assertTrue($DB->record_exists('quiz_attempts', ['id' => $attemptid]));
+    }
+
 }

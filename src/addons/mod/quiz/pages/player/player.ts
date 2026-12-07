@@ -119,6 +119,9 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
     readonly dokimosRuntime = DokimosExamRuntime;
     readonly dokimosAnswerStatus = DokimosAnswers.status;
     dokimosPrepared?: DokimosPreparedExam;
+    dokimosUnlockCode = '';
+    dokimosUnlockBusy = false;
+    protected dokimosWasLocked = false;
     restoringDraft = false;
     protected draftTimer?: ReturnType<typeof setTimeout>;
     protected dokimosTimerSubscription?: Subscription;
@@ -166,7 +169,13 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
         );
 
         this.dokimosTimerSubscription = DokimosExamRuntime.status.subscribe(status => {
-            if (status.active && status.remaining === 0 && this.attempt && this.loaded) {
+            if (status.locked && !this.dokimosWasLocked) {
+                this.saveLocalDraft();
+                this.autoSave.cancelAutoSave();
+                this.autoSave.stopCheckChangesProcess();
+            }
+            this.dokimosWasLocked = !!status.locked;
+            if (status.active && !status.locked && status.remaining === 0 && this.attempt && this.loaded) {
                 this.timeUp();
             }
         });
@@ -878,6 +887,9 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
         if (!this.quiz || !this.attempt) {
             return;
         }
+        if (this.dokimosPrepared && DokimosExamRuntime.status.value.locked) {
+            throw new Error('This attempt is locked. Ask the test creator for a one-use unlock code.');
+        }
         this.requireCurrentAttemptSite(siteId);
         const quiz = this.quiz;
         const attempt = this.attempt;
@@ -1028,6 +1040,12 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
             this.preflightData.dokimosgrant = this.dokimosPrepared.grant;
             if (attempt) {
                 await DokimosExamRuntime.open(attempt.id, this.dokimosPrepared);
+                if (DokimosExamRuntime.status.value.locked) {
+                    this.attempt = attempt;
+                    this.lastAttempt = attempt;
+
+                    return;
+                }
             }
         }
 
@@ -1050,6 +1068,11 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
 
         if (this.dokimosPrepared) {
             await DokimosExamRuntime.open(attempt.id, this.dokimosPrepared);
+            if (DokimosExamRuntime.status.value.locked) {
+                this.attempt = attempt;
+
+                return;
+            }
         }
 
         // Re-fetch attempt access information with the right attempt (might have changed because a new attempt was created).
@@ -1077,8 +1100,41 @@ export default class AddonModQuizPlayerPage implements OnInit, OnDestroy, CanLea
     async retryDokimosProtection(): Promise<void> {
         try {
             await DokimosExamRuntime.retryProtection();
+            await this.resumeDokimosAttempt();
         } catch (error) {
             CoreAlerts.showError(error);
+        }
+    }
+
+    /** The code is scoped by the server to this student's attempt and consumed atomically. */
+    async unlockDokimosAttempt(): Promise<void> {
+        if (this.dokimosUnlockBusy || !this.dokimosUnlockCode.trim()) { return; }
+        const code = this.dokimosUnlockCode.trim();
+        this.dokimosUnlockCode = '';
+        this.dokimosUnlockBusy = true;
+        try {
+            await DokimosExamRuntime.unlock(code);
+            await DokimosExamRuntime.retryProtection();
+            await this.resumeDokimosAttempt();
+        } catch (error) {
+            CoreAlerts.showError(error);
+        } finally {
+            this.dokimosUnlockBusy = false;
+        }
+    }
+
+    /** Keep the existing form and unsynchronized edits when a lock or camera interruption is lifted. */
+    protected async resumeDokimosAttempt(): Promise<void> {
+        if (!this.questions.length) {
+            if (this.attempt) { this.draftRestored.delete(this.attempt.currentpage ?? 0); }
+            await this.start();
+
+            return;
+        }
+        if (this.quiz && this.attempt && !this.showSummary) {
+            this.autoSave.startCheckChangesProcess(this.quiz, this.attempt, this.preflightData, this.offline);
+            this.saveLocalDraft();
+            this.autoSave.setAutoSaveTimer(this.quiz, this.attempt, this.preflightData, this.offline);
         }
     }
 

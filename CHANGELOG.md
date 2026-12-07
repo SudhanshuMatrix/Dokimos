@@ -1,5 +1,12 @@
 # Changelog
 
+## Attempt locks and teacher unlock codes — 2026-12-07
+
+- Added server-enforced attempt locks after 300 seconds away or without foreground heartbeats, and after three distinct sustained face alerts, with student warnings and preserved answers/deadlines.
+- Added creator ownership, expiring single-use attempt-bound unlock codes, rate limits, replay protection, privacy retention and existing-installation schema upgrades.
+- Added local browser MediaPipe inference and encrypted IndexedDB recovery, with explicit native-only screenshot-protection requirements.
+- Added lock, token, migration, browser-state and answer-preservation regression checks plus `make upgrade` for existing Docker installations.
+
 ## Docker browser setup — 2026-12-07
 
 - Added `make run` for the browser development app, Moodle, PostgreSQL and cron, with private generated local credentials and persistent volumes.

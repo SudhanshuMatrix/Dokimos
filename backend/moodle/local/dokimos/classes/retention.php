@@ -14,6 +14,7 @@ final class retention {
         $transaction = $DB->start_delegated_transaction();
         $DB->delete_records_select('local_dokimos_review',
             'eventid IN (SELECT id FROM {local_dokimos_event} WHERE sessionid = :sessionid)', ['sessionid' => $sessionid]);
+        $DB->delete_records('local_dokimos_unlock', ['sessionid' => $sessionid]);
         $DB->delete_records('local_dokimos_event', ['sessionid' => $sessionid]);
         $DB->delete_records('local_dokimos_session', ['id' => $sessionid]);
         $DB->delete_records('local_dokimos_grant', ['id' => $session->grantid]);

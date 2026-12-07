@@ -11,8 +11,10 @@ public class ProctoringStateTest {
         check(absent.observe(0, 0, false, false).isEmpty(), "No immediate absence flag");
         absent.observe(1000, 0, false, false);
         check(absent.observe(2000, 0, false, false).contains("face_absent"), "Continuous absence crosses threshold");
+        check(absent.durationMs("face_absent", 2000) == 2000, "Alert reports its actual continuous duration");
         check(absent.observe(3000, 0, false, false).isEmpty(), "Cooldown suppresses duplicates");
         absent.observe(4000, 1, false, false);
+        check(absent.durationMs("face_absent", 4000) == 0, "Clear observation removes the old alert duration");
         check(absent.observe(5000, 0, false, false).isEmpty(), "Presence resets continuous absence");
         ProctoringState multiple = state();
         multiple.observe(0, 2, false, false);
@@ -25,6 +27,7 @@ public class ProctoringStateTest {
         interrupted.observe(0, 0, false, false);
         check(interrupted.observe(60000, 0, false, false).isEmpty(), "Camera outage is not continuous absence");
         interrupted.pause();
+        check(interrupted.durationMs("face_absent", 61000) == 0, "Pause clears the continuous duration");
         check(interrupted.observe(61000, 0, false, false).isEmpty(), "Pause resets observations");
         ProctoringState head = state();
         head.observe(0, 1, true, false);
@@ -34,6 +37,6 @@ public class ProctoringStateTest {
         boolean invalid = false;
         try { new ProctoringState(-1, 1000, 2000, 1000, 5000); } catch (IllegalArgumentException expected) { invalid = true; }
         check(invalid, "Invalid thresholds rejected");
-        System.out.println("ProctoringStateTest: 12 checks passed");
+        System.out.println("ProctoringStateTest: 15 checks passed");
     }
 }

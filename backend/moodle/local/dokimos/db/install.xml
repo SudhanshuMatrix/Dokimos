@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/dokimos/db" VERSION="20261206" COMMENT="Dokimos proctoring metadata; no photographs, video or answers">
+<XMLDB PATH="local/dokimos/db" VERSION="20261207" COMMENT="Dokimos proctoring metadata; no photographs, video or answers">
   <TABLES>
     <TABLE NAME="local_dokimos_policy" COMMENT="Opt-in proctoring policy for one Moodle quiz">
       <FIELDS>
@@ -66,6 +66,16 @@
         <FIELD NAME="state" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="inprogress"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true"/>
         <FIELD NAME="lastseen" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="locked" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="lockreason" TYPE="char" LENGTH="40" NOTNULL="true" DEFAULT=""/>
+        <FIELD NAME="lockedat" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="warningcount" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="warningepoch" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="backgroundsince" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="presenceat" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="unlockfails" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="unlockwindow" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="unlockcount" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="retainuntil" TYPE="int" LENGTH="10" NOTNULL="true"/>
       </FIELDS>
       <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id"/><KEY NAME="attemptid" TYPE="foreign-unique" FIELDS="attemptid" REFTABLE="quiz_attempts" REFFIELDS="id"/><KEY NAME="grantid" TYPE="foreign-unique" FIELDS="grantid" REFTABLE="local_dokimos_grant" REFFIELDS="id"/></KEYS>
@@ -98,6 +108,35 @@
       </FIELDS>
       <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id"/><KEY NAME="eventid" TYPE="foreign" FIELDS="eventid" REFTABLE="local_dokimos_event" REFFIELDS="id"/></KEYS>
       <INDEXES><INDEX NAME="reviewerid" UNIQUE="false" FIELDS="reviewerid"/></INDEXES>
+    </TABLE>
+    <TABLE NAME="local_dokimos_owner" COMMENT="Recorded quiz creator; legacy attribution requires explicit administrator assignment">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="quizid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="contextid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="assignedby" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true"/>
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id"/><KEY NAME="quizid" TYPE="foreign-unique" FIELDS="quizid" REFTABLE="quiz" REFFIELDS="id"/></KEYS>
+      <INDEXES><INDEX NAME="context-user" UNIQUE="false" FIELDS="contextid, userid"/></INDEXES>
+    </TABLE>
+    <TABLE NAME="local_dokimos_unlock" COMMENT="Hashed expiring single-use creator authorization bound to one student attempt">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="sessionid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="contextid" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="issuedby" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="usedby" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="tokenhash" TYPE="char" LENGTH="64" NOTNULL="true"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="expires" TYPE="int" LENGTH="10" NOTNULL="true"/>
+        <FIELD NAME="usedat" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
+        <FIELD NAME="revoked" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"/>
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id"/><KEY NAME="sessionid" TYPE="foreign" FIELDS="sessionid" REFTABLE="local_dokimos_session" REFFIELDS="id"/></KEYS>
+      <INDEXES><INDEX NAME="tokenhash" UNIQUE="true" FIELDS="tokenhash"/><INDEX NAME="session-created" UNIQUE="false" FIELDS="sessionid, timecreated"/></INDEXES>
     </TABLE>
   </TABLES>
 </XMLDB>

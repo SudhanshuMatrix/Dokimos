@@ -9,6 +9,13 @@ const event = (type = 'multiple_faces', details: Record<string, unknown> = {}): 
 });
 
 describe('native events and backend privacy schema', () => {
+    it('preserves sustained alert duration so the server can confirm the same threshold', () => {
+        const upload = normalizeDokimosEvent(event('face_absent', { faceCount: 0, durationMs: 10350 }), 'site-a:12');
+        expect(JSON.parse(upload.details)).toEqual({ source: 'mediapipe', durationms: 10350, facecount: 0 });
+        const invalid = normalizeDokimosEvent(event('face_absent', { durationMs: NaN }), 'site-a:12');
+        expect(JSON.parse(invalid.details)).not.toHaveProperty('durationms');
+    });
+
     it('converts face metadata and drops frames, tokens, unknown keys and free text', () => {
         const upload = normalizeDokimosEvent(event('multiple_faces', {
             faceCount: 2, rollDegrees: -35, noseOffset: 0.4, luminance: 80, obstructed: false,

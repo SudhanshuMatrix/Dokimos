@@ -4,7 +4,7 @@
 
 **Knowledge put to the test.**
 
-Dokimos is a self-hosted Android examination app built from the official [Moodle App](https://github.com/moodlehq/moodleapp). It preserves Moodle's assessment engine and adds an examination dashboard, on-device proctoring, Android examination protection and a Moodle session/review extension.
+Dokimos is a self-hosted examination app for Android and supported browsers, built from the official [Moodle App](https://github.com/moodlehq/moodleapp). It preserves Moodle's assessment engine and adds an examination dashboard, local face detection, Android examination protection and a Moodle session/review extension.
 
 _Dokimos_ means tested, proven and approved.
 
@@ -17,7 +17,8 @@ See [logo assets and regeneration](docs/BRANDING.md) for the original artwork an
 
 - **Examination-focused Android app:** institution login, authenticated examination list, upcoming windows, instructions, device/consent verification, Moodle quiz player, answer palette, review flags, attempts/results and existing profile/settings. Black-and-white hexagon checkmark identity with a navy/indigo interface, light/dark themes and responsive layouts.
 - **Moodle question engine:** single/multiple choice, true/false, short answer, numerical, essay, matching, embedded/cloze and image content. Essay attachment settings enable handwritten photograph and file answers. Randomization, access passwords, scheduled windows, sequential navigation and manual grading remain server configured. Partial and negative scoring depend on the selected Moodle question type and behavior.
-- **Local camera inference:** bundled Apache-licensed MediaPipe face detector, front-camera preview, face presence/absence, multiple faces, basic head deviation and low-light/obstruction proxy. No frames are uploaded or recorded by the proctoring plugin. Events are advisory and manually reviewed.
+- **Local camera inference:** bundled Apache-licensed MediaPipe face detector, front-camera preview, face presence/absence, multiple faces, basic head deviation and low-light/obstruction proxy. No frames are uploaded or recorded by the proctoring plugin. Three qualifying alerts lock an attempt for teacher review; grades remain under Moodle's assessment rules.
+- **Interruption locks:** five minutes away or without foreground heartbeats locks a protected attempt, preserving saved answers while its timer continues. Only the recorded test creator issues an expiring, single-use code bound to one student's attempt. Regeneration revokes the previous code.
 - **Native protection:** `FLAG_SECURE`, immersive display, lifecycle interruption and split-screen events, clipboard controls and an opt-in managed-device lock-task API. Ordinary personal devices cannot be fully locked down.
 - **Recovery:** encrypted pending text answers and quiz web-service caches, stable event IDs, encrypted native event queue, retry backoff, explicit synchronization status and recovery of interrupted sessions. Backend deadlines remain authoritative. A draft on a disconnected device is not an accepted submission.
 - **Moodle plugins:** capability-checked policy/accommodation forms, consent/session grants, a quiz access rule, event ingestion, group-aware review, retention/privacy support, CSV/PDF reports and real Moodle management links.
@@ -61,7 +62,7 @@ The first command creates private local settings with random passwords, builds b
 
 Use `make stop` or `make down` to stop the stack while retaining the database and uploaded files, and `make up` to start it again. `make help` lists the other commands. For the standalone Compose executable, use `make COMPOSE=docker-compose run`.
 
-The browser image is a development preview with browser storage providers. Camera proctoring and Android examination protections require the Android app. See [Docker setup, configuration and troubleshooting](docs/DOCKER.md).
+The browser image uses browser storage providers and local MediaPipe inference over trusted HTTPS (localhost also works). Browser exams require the teacher to disable the Android-only screenshot-protection requirement. Android screenshot blocking and kiosk capabilities remain native features. See [Docker setup, configuration and troubleshooting](docs/DOCKER.md).
 
 ## Build the Android app
 
@@ -101,7 +102,7 @@ npm run translations
 npm start
 ```
 
-Use an institution's Moodle server with mobile web services enabled. The browser provides the ordinary Moodle interface for development; a camera-proctored examination requires the native Android app. Unavailable native protections produce an explicit blocking message.
+Use an institution's Moodle server with mobile web services enabled. Supported secure browsers can run camera checks and encrypted recovery storage when the examination policy allows browser capabilities. A policy requiring native screenshot protection requires the Android app; unavailable protections produce an explicit blocking message.
 
 ## Deploy the backend
 
@@ -126,7 +127,7 @@ Create a course/group and a Moodle Quiz, configure its question bank, timing, at
 
 ## Privacy and accessibility
 
-MediaPipe inference runs locally. The proctoring plugin sends bounded metadata such as event type, face count, roll and face offset, with server receipt time; it does not upload a video feed or registration photograph. Human review is required. Thresholds, retention and camera exemptions are institution controlled. Head deviation and camera obstruction are imperfect proxies, not evidence of cheating on their own.
+MediaPipe inference runs locally. The proctoring plugin sends bounded metadata such as event type, duration, face count, roll and face offset, with server receipt time; it does not upload a video feed or registration photograph. The fixed interruption rules lock access without automatically changing grades or discarding answers. Human review is required. Detection thresholds, retention and camera exemptions are institution controlled. Head deviation and camera obstruction are imperfect proxies, not evidence of cheating on their own.
 
 Android's Keystore encrypts tokens, Dokimos answer journals, exam response caches and the native event queue. Moodle's existing media/attachment pipeline is retained; its temporary camera files and general LMS file cache are **not yet individually encrypted by Dokimos**. See the deployment/security limitations before using high-stakes exams or retaining sensitive handwritten submissions on shared devices.
 

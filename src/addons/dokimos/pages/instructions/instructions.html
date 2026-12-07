@@ -44,9 +44,14 @@
                         <p class="dokimos-muted">{{ policy?.requirecamera && !policy?.exempt ?
                             'The front camera checks face presence locally on your device. Live camera frames are not uploaded.' :
                             'A camera check is not required for your current accommodation or policy.' }}</p>
-                        <p class="dokimos-muted">Screen capture and clipboard restrictions apply when configured.
-                            On a personal Android device, Dokimos can detect some interruptions; it cannot prevent every app switch.</p>
-                        <p class="dokimos-muted">Activity flags are reviewed by a person and never automatically disqualify you.
+                        <p class="dokimos-muted">Android screen capture and clipboard restrictions apply when configured.
+                            Browser attempts require the teacher to disable the Android-only secure-screen requirement;
+                            browsers cannot block screenshots or other applications.</p>
+                        <p class="dokimos-muted">Each sustained face alert shows a warning. Three face alerts lock your test.
+                            Staying away from the test or missing server checks for five minutes also locks it, including
+                            after closing the browser. Saved answers remain, and the exam timer keeps running.
+                            Only the test creator can issue a one-use unlock code for your attempt.</p>
+                        <p class="dokimos-muted">Activity flags are reviewed by a person and do not automatically change grades.
                             Event records are retained for up to {{ policy?.retentiondays }} days under this policy.</p>
                     } @else {
                         <p class="dokimos-muted">{{ policy ? 'AI proctoring is not enabled for this examination.' :
@@ -57,8 +62,9 @@
                 </section>
                 <section class="dokimos-card">
                     <h3>Connection and submission</h3>
-                    <p class="dokimos-muted">Keep a stable connection. On Android, pending text answers are saved in encrypted storage
-                        for recovery. A saved draft is not a submitted attempt. Reconnect before the deadline; the server decides
+                    <p class="dokimos-muted">Keep a stable connection. Pending text answers use Android Keystore-backed storage,
+                        or encrypted storage in a supported browser profile, for recovery. Clearing browser data removes its drafts.
+                        A saved draft is not a submitted attempt. Reconnect before the deadline; the server decides
                         whether delayed answers can be accepted.</p>
                     <p class="dokimos-muted">Stay on this device until you see Moodle's submission confirmation.</p>
                 </section>

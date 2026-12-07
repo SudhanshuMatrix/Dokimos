@@ -27,6 +27,12 @@ const wasm = await response(app, '/assets/lib/wa-sqlite/wa-sqlite-async.wasm');
 assert.match(wasm.headers.get('content-type') || '', /application\/wasm/);
 assert.deepEqual([...new Uint8Array(await wasm.arrayBuffer()).slice(0, 4)], [0, 97, 115, 109]);
 
+const visionWasm = await response(app, '/assets/dokimos/browser/wasm/vision_wasm_internal.wasm');
+assert.match(visionWasm.headers.get('content-type') || '', /application\/wasm/);
+assert.deepEqual([...new Uint8Array(await visionWasm.arrayBuffer()).slice(0, 4)], [0, 97, 115, 109]);
+const model = Buffer.from(await (await response(app, '/assets/dokimos/browser/blaze_face_short_range.tflite')).arrayBuffer());
+assert.deepEqual(model, readFileSync(new URL('../../cordova-plugin-dokimos/assets/blaze_face_short_range.tflite', import.meta.url)));
+
 const logo = Buffer.from(await (await response(app, '/assets/icon/icon.png')).arrayBuffer());
 assert.deepEqual(logo, readFileSync(new URL('../../src/assets/icon/icon.png', import.meta.url)));
 

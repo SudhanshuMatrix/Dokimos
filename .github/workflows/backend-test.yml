@@ -60,7 +60,7 @@ jobs:
           make health
       - name: Verify the browser application renders its institution login
         run: |
-          npm install --prefix /tmp/dokimos-browser-check --no-audit --no-fund --no-package-lock playwright@1.56.1
+          npm install --prefix /tmp/dokimos-browser-check --no-audit --no-fund --no-package-lock playwright@1.56.1 @mediapipe/tasks-vision@0.10.32
           NODE_PATH=/tmp/dokimos-browser-check/node_modules node scripts/dokimos/verify-docker-browser.mjs
       - name: Collect deployment diagnostics
         if: always()

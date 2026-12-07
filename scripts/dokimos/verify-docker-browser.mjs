@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 // CI installs its pinned browser-check dependency separately from the application.
 const require = createRequire(import.meta.url);
@@ -79,7 +79,8 @@ try {
     browser = await chromium.launch({
         channel: 'chrome',
         headless: true,
-        args: ['--no-sandbox', '--disable-dev-shm-usage'],
+        args: ['--no-sandbox', '--disable-dev-shm-usage',
+            '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
     });
     diagnostics.browserVersion = browser.version();
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -116,6 +117,51 @@ try {
         state: 'visible',
         timeout: 90000,
     });
+    // The synthetic CI camera contains no student images. Run the actual pinned
+    // detector against the image's bundled model/WASM, rather than mocking inference.
+    const source = await readFile(join(dirname(require.resolve('@mediapipe/tasks-vision')), 'vision_bundle.mjs'), 'utf8');
+    let inferenceTimeout;
+    try {
+        diagnostics.inference = await Promise.race([
+            page.evaluate(async ({ source, app }) => {
+                const moduleUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+                let detector;
+                let stream;
+                let video;
+                try {
+                    const vision = await import(moduleUrl);
+                    const assets = new URL('/assets/dokimos/browser/', app).href;
+                    const files = await vision.FilesetResolver.forVisionTasks(`${assets}wasm`);
+                    detector = await vision.FaceDetector.createFromOptions(files, {
+                        baseOptions: { modelAssetPath: `${assets}blaze_face_short_range.tflite`, delegate: 'CPU' },
+                        runningMode: 'VIDEO', minDetectionConfidence: 0.6,
+                    });
+                    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                    video = document.createElement('video');
+                    video.muted = true;
+                    video.playsInline = true;
+                    video.srcObject = stream;
+                    document.body.append(video);
+                    await video.play();
+                    await new Promise(resolve => video.requestVideoFrameCallback(resolve));
+                    const result = detector.detectForVideo(video, performance.now());
+                    if (!Array.isArray(result.detections)) { throw new Error('The real detector returned no detection array'); }
+
+                    return { passed: true, syntheticFaceCount: result.detections.length };
+                } finally {
+                    stream?.getTracks().forEach(track => track.stop());
+                    video?.remove();
+                    detector?.close();
+                    URL.revokeObjectURL(moduleUrl);
+                }
+            }, { source, app }),
+            new Promise((_, reject) => {
+                inferenceTimeout = setTimeout(() => reject(new Error('Real browser face inference timed out')), 60000);
+            }),
+        ]);
+    } finally {
+        clearTimeout(inferenceTimeout);
+    }
     diagnostics.outcome = 'passed';
 } catch (error) {
     failure = error;
@@ -173,5 +219,5 @@ if (failure) {
     console.error(summary.length > 24000 ? `${summary.slice(0, 24000)}\n[Summary truncated; see full diagnostics artifact.]` : summary);
     process.exitCode = 1;
 } else {
-    console.log('Browser startup passed: the institution login input is visible.');
+    console.log('Browser startup passed: institution login is visible and real MediaPipe inference ran on the synthetic camera.');
 }

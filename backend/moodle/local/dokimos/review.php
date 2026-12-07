@@ -13,6 +13,7 @@ $PAGE->set_context($context);
 $PAGE->set_url('/local/dokimos/review.php', ['quizid' => $quizid]);
 $PAGE->set_title(get_string('reviewtitle', 'local_dokimos'));
 $PAGE->set_heading(get_string('reviewtitle', 'local_dokimos'));
+$PAGE->set_cacheable(false);
 
 if (data_submitted()) {
     require_sesskey();
@@ -37,17 +38,32 @@ foreach (['csv' => 'Export CSV', 'pdf' => 'Export PDF'] as $format => $label) {
 echo html_writer::link(new moodle_url('/mod/quiz/report.php', ['id' => $cm->id, 'mode' => 'overview']),
     'Moodle grading and results', ['class' => 'btn btn-secondary mb-3']);
 $sessiontable = new html_table();
-$sessiontable->head = ['Participant', 'Moodle attempt state', 'Last synchronization', 'Review threshold'];
+$sessiontable->head = ['Participant', 'Moodle attempt state',
+    get_string('unlockui_sessionstatus', 'local_dokimos'), get_string('unlockui_facecount', 'local_dokimos'),
+    'Last synchronization', 'Review threshold', get_string('unlockui_recovery', 'local_dokimos')];
 foreach ($livesessions as $session) {
+    $locked = !empty($session['locked']);
+    $lockstatus = get_string($locked ? 'unlockui_locked' : 'unlockui_unlocked', 'local_dokimos');
+    $reasons = ['background_timeout', 'heartbeat_timeout', 'face_anomalies'];
+    if ($locked && in_array($session['lockreason'], $reasons, true)) {
+        $lockstatus .= '<br>' . get_string('unlockui_reason_' . $session['lockreason'], 'local_dokimos');
+    }
+    $recovery = $locked ? get_string('unlockui_creatoronly', 'local_dokimos') : '';
+    if ($locked && \local_dokimos\sessions::can_issue_unlock($session['id'])) {
+        $recovery = html_writer::link(new moodle_url('/local/dokimos/unlock.php', ['sessionid' => $session['id']]),
+            get_string('unlockui_open', 'local_dokimos'), ['class' => 'btn btn-secondary']);
+    }
     $sessiontable->data[] = [
         html_writer::link(new moodle_url('/mod/quiz/review.php', ['attempt' => $session['attemptid']]), s($session['fullname'])),
-        s($session['state']), userdate($session['lastseen']),
+        s($session['state']), $lockstatus, (int)$session['warningcount'] . ' / 3', userdate($session['lastseen']),
         $session['attention'] ? 'Review threshold reached (' . $session['flagcount'] . ' advisory events)' :
             $session['flagcount'] . ' advisory events',
+        $recovery,
     ];
 }
 echo $OUTPUT->heading('Examination sessions', 3);
-echo html_writer::tag('p', 'Refresh to retrieve current Moodle attempt states. Last synchronization is not proof that the camera is running. Reaching a review threshold only highlights a session for human attention.');
+echo html_writer::tag('p', get_string('unlockui_reviewnotice', 'local_dokimos'));
+echo html_writer::tag('p', get_string('unlockui_locknotice', 'local_dokimos'));
 echo html_writer::table($sessiontable);
 echo $OUTPUT->paging_bar($result['summary']['sessions'], $sessionpage, 100,
     new moodle_url($PAGE->url, ['page' => $page]), 'sessionpage');

@@ -75,14 +75,19 @@ final class api extends external_api {
             'deadline' => new value(PARAM_INT, 'Effective server deadline; zero means untimed'),
             'state' => new value(PARAM_ALPHANUMEXT, 'Moodle state: inprogress, overdue, finished or abandoned'),
             'policy' => self::get_policy_returns(),
+            'locked' => new value(PARAM_BOOL, 'Attempt requires creator authorization before continuation'),
+            'lockreason' => new value(PARAM_ALPHANUMEXT, 'background_timeout, heartbeat_timeout or face_anomalies'),
+            'warningcount' => new value(PARAM_INT, 'Confirmed foreground face anomalies in this unlock cycle'),
+            'backgroundsince' => new value(PARAM_INT, 'Server Unix seconds, or zero when foreground'),
         ]);
     }
     public static function get_session_parameters(): parameters {
-        return new parameters(['attemptid' => new value(PARAM_INT, 'Owned Moodle attempt')]);
+        return new parameters(['attemptid' => new value(PARAM_INT, 'Owned Moodle attempt'),
+            'foreground' => new value(PARAM_BOOL, 'Visible foreground heartbeat', VALUE_DEFAULT, true)]);
     }
-    public static function get_session(int $attemptid): array {
-        $p = self::validate_parameters(self::get_session_parameters(), ['attemptid' => $attemptid]);
-        return sessions::get($p['attemptid']);
+    public static function get_session(int $attemptid, bool $foreground = true): array {
+        $p = self::validate_parameters(self::get_session_parameters(), compact('attemptid', 'foreground'));
+        return sessions::get($p['attemptid'], $p['foreground']);
     }
     public static function get_session_returns(): structure {
         return self::open_session_returns();
@@ -167,4 +172,34 @@ final class api extends external_api {
             'timecreated' => new value(PARAM_INT, 'Review server timestamp'),
         ]);
     }
+    public static function set_presence_parameters(): parameters {
+        return new parameters(['attemptid' => new value(PARAM_INT, 'Owned Moodle attempt'),
+            'foreground' => new value(PARAM_BOOL, 'Whether the examination is visible in the foreground')]);
+    }
+    public static function set_presence(int $attemptid, bool $foreground): array {
+        $p = self::validate_parameters(self::set_presence_parameters(), compact('attemptid', 'foreground'));
+        return sessions::set_presence($p['attemptid'], $p['foreground']);
+    }
+    public static function set_presence_returns(): structure { return self::open_session_returns(); }
+    public static function issue_unlock_parameters(): parameters {
+        return new parameters(['sessionid' => new value(PARAM_INT, 'Locked student attempt session')]);
+    }
+    public static function issue_unlock(int $sessionid): array {
+        $p = self::validate_parameters(self::issue_unlock_parameters(), compact('sessionid'));
+        return sessions::issue_unlock($p['sessionid']);
+    }
+    public static function issue_unlock_returns(): structure {
+        return new structure(['token' => new value(PARAM_ALPHANUMEXT, 'One-use secret; display only to its intended student'),
+            'expires' => new value(PARAM_INT, 'Server Unix seconds; expires after ten minutes')]);
+    }
+    public static function redeem_unlock_parameters(): parameters {
+        return new parameters(['sessionid' => new value(PARAM_INT, 'Locked student attempt session'),
+            'token' => new value(PARAM_ALPHANUMEXT, 'Creator-issued one-use secret')]);
+    }
+    public static function redeem_unlock(int $sessionid, string $token): array {
+        $p = self::validate_parameters(self::redeem_unlock_parameters(), compact('sessionid', 'token'));
+        return sessions::redeem_unlock($p['sessionid'], $p['token']);
+    }
+    public static function redeem_unlock_returns(): structure { return self::open_session_returns(); }
+
 }

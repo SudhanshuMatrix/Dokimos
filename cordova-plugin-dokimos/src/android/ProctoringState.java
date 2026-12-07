@@ -54,5 +54,11 @@ public final class ProctoringState {
         }
     }
 
+    /** Only the current uninterrupted observation interval contributes to a server-confirmed alert. */
+    public synchronized long durationMs(String type, long now) {
+        Long beginning = started.get(type);
+        return beginning == null || now < beginning ? 0 : Math.min(86400000L, now - beginning);
+    }
+
     public synchronized void pause() { started.clear(); lastSample = -1; }
 }

@@ -405,7 +405,9 @@ public final class DokimosPlugin extends CordovaPlugin {
                 JSONObject details = object("faceCount", faces, "rollDegrees", roll, "noseOffset", noseOffset,
                         "obstructed", obstructed, "luminance", luminance);
                 for (String flag : monitoringState.observe(now, faces, Math.abs(roll) > rollLimit || noseOffset > offsetLimit, obstructed)) {
-                    emit(flag, details, true, monitoredSession, monitoringBegan, monitoringTimestamp);
+                    JSONObject flagDetails = object("faceCount", faces, "rollDegrees", roll, "noseOffset", noseOffset,
+                            "obstructed", obstructed, "luminance", luminance, "durationMs", monitoringState.durationMs(flag, now));
+                    emit(flag, flagDetails, true, monitoredSession, monitoringBegan, monitoringTimestamp);
                 }
                 if (now - lastStatus >= 1000) { lastStatus = now; emit("status", details, false, monitoredSession, monitoringBegan, monitoringTimestamp); }
             }

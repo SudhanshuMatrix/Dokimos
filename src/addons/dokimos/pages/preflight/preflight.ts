@@ -61,7 +61,7 @@ export default class DokimosPreflightPage implements OnInit, OnDestroy {
     async check(): Promise<void> {
         const native = dokimosNative();
         if (!native || !this.policy || this.destroyed || this.leaving) {
-            this.error = 'Install the Dokimos Android app to complete this verification.';
+            this.error = 'Use the Android app or a supported browser over HTTPS with camera and private storage enabled.';
 
             return;
         }
@@ -81,15 +81,20 @@ export default class DokimosPreflightPage implements OnInit, OnDestroy {
                 !this.leaving && siteId === CoreSites.getCurrentSiteId();
             const capabilities = await native.capabilities();
             if (!current()) { return; }
-            if (!capabilities.encryptedStorage || !capabilities.secureScreen) {
-                throw new Error('Required native device protections are unavailable.');
+            if (!capabilities.encryptedStorage) {
+                throw new Error('Encrypted device recovery storage is unavailable.');
+            }
+            if (this.policy.securewindow && !capabilities.secureScreen) {
+                throw new Error('This test requires Android screenshot protection. Use the Android app, or ask your teacher ' +
+                    'to disable the Android-only secure-screen requirement before allowing browser attempts.');
             }
             if (this.policy.requirecamera && !this.policy.exempt) {
                 if (!capabilities.faceDetection) { throw new Error('The on-device face detector is unavailable.'); }
                 const permission = await native.requestCameraPermission() as { granted: boolean };
                 if (!current()) { return; }
                 if (!permission.granted) {
-                    throw new Error('Camera permission is required. Enable it in Android settings or request an accommodation.');
+                    throw new Error('Camera permission is required. Enable it in your browser or Android settings, ' +
+                        'or request an accommodation.');
                 }
                 this.checkSessionId = `preflight:${siteId}:${this.quizId}`;
                 this.verification.reset();
@@ -117,7 +122,7 @@ export default class DokimosPreflightPage implements OnInit, OnDestroy {
                     if (current()) { this.ready = this.verification.ready; }
                 }), 500);
                 await native.start({
-                    sessionId: this.checkSessionId, proctoring: true, secureScreen: true, kiosk: false,
+                    sessionId: this.checkSessionId, proctoring: true, secureScreen: this.policy.securewindow, kiosk: false,
                     preview: { x: Math.max(12, innerWidth - 116), y: Math.max(72, innerHeight - 228), width: 96, height: 128 },
                 });
                 if (current()) { this.cameraStarted = true; }

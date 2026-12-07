@@ -7,7 +7,8 @@ defined('MOODLE_INTERNAL') || die();
 final class reviews {
     /** Live Moodle states and last-contact times; camera events are advisory client assertions. */
     public static function live_sessions(int $quizid, int $page = 0): array {
-        global $DB;
+        global $DB, $CFG;
+        require_once($CFG->dirroot . '/mod/quiz/locallib.php');
         if ($page < 0) {
             throw new \invalid_parameter_exception('Invalid pagination.');
         }
@@ -21,9 +22,21 @@ final class reviews {
             $params, $page * 100, 100);
         $result = [];
         foreach ($records as $record) {
+            $lock = sessions::lock('attempt:' . $record->attemptid);
+            try {
+                $current = $DB->get_record('local_dokimos_session', ['id' => $record->id], '*', MUST_EXIST);
+                protection::enforce($current, \mod_quiz\quiz_attempt::create((int)$record->attemptid));
+                foreach (['locked', 'lockreason', 'warningcount', 'backgroundsince', 'lockedat', 'unlockcount', 'lastseen'] as $field) {
+                    $record->$field = $current->$field;
+                }
+            } finally { $lock->release(); }
             $policy = json_decode($record->policyjson, true, 16, JSON_THROW_ON_ERROR);
             $result[] = [
-                'id' => (int)$record->id, 'attemptid' => (int)$record->attemptid,
+                'id' => (int)$record->id, 'userid' => (int)$record->userid,
+                'locked' => !empty($record->locked), 'lockreason' => (string)$record->lockreason,
+                'warningcount' => (int)$record->warningcount, 'backgroundsince' => (int)$record->backgroundsince,
+                'lockedat' => (int)$record->lockedat, 'unlockcount' => (int)$record->unlockcount,
+                'attemptid' => (int)$record->attemptid,
                 'fullname' => fullname($record), 'state' => $record->attemptstate,
                 'lastseen' => (int)$record->lastseen, 'flagcount' => (int)$record->flagcount,
                 'attention' => $record->flagcount >= $policy['warningsbeforeflag'],

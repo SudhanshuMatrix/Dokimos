@@ -29,6 +29,7 @@ out-tsc
 moodle.config.*.json
 !moodle.config.example.json
 src/assets/env.json
+src/assets/dokimos/browser
 src/assets/lang
 src/assets/lib
 src/assets/fonts/icons.json

@@ -35,6 +35,10 @@ export type DokimosSession = {
     deadline: number;
     state: string;
     policy: DokimosPolicy;
+    locked?: boolean;
+    lockreason?: string;
+    warningcount?: number;
+    backgroundsince?: number;
 };
 
 export type DokimosExam = AddonModQuizQuizWSData & { courseName: string };

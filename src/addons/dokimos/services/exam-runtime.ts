@@ -13,6 +13,7 @@ import { normalizeDokimosEvent } from '../classes/event-normalizer';
 export type DokimosPreparedExam = { grant: string; deviceid: string; consentversion: string; policy: DokimosPolicy };
 export type DokimosRuntimeStatus = {
     active: boolean; message: string; pending: number; remaining?: number; protectionLost?: boolean;
+    locked?: boolean; warningcount?: number; ended?: boolean;
 };
 
 /** Coordinates native protection and Moodle sessions without taking over quiz grading. */
@@ -33,6 +34,18 @@ export class DokimosExamRuntimeService {
     private lifecycle = 0;
     private lastCameraStatus = 0;
     private storageFault = false;
+    private monitoring = false;
+    private cameraSuspendedForLock = false;
+    private foreground = true;
+    private awaySince?: number;
+    private lastServerContact = 0;
+    private confirmedLock = false;
+    private presenceRevision = 0;
+    private verifiedPresence = true;
+    private warningIds = new Set<string>();
+    private presenceTask: Promise<void> = Promise.resolve();
+    private visibilityListener = (): void => { void this.setPresence(!document.hidden); };
+    private pageHideListener = (): void => { void this.setPresence(false); };
     private clipboardListener = (event: Event): void => event.preventDefault();
 
     /**
@@ -42,7 +55,7 @@ export class DokimosExamRuntimeService {
      */
     async deviceId(): Promise<string> {
         const bridge = dokimosNative();
-        if (!bridge) { throw new Error('This examination requires the Dokimos Android app.'); }
+        if (!bridge) { throw new Error('This examination requires a supported browser or the Dokimos Android app.'); }
         const key = 'dokimos:device';
         let id = await bridge.secureGet(key);
         if (!id) {
@@ -62,7 +75,7 @@ export class DokimosExamRuntimeService {
      */
     async prepare(quizId: number, policy: DokimosPolicy): Promise<DokimosPreparedExam> {
         const bridge = dokimosNative();
-        if (!bridge) { throw new Error('Native security is unavailable. Install the Android app to continue.'); }
+        if (!bridge) { throw new Error('Device protection is unavailable. Use HTTPS in a supported browser or the Android app.'); }
         const site = CoreSites.getRequiredCurrentSite();
         const siteId = site.getId();
         const deviceid = await this.deviceId();
@@ -167,7 +180,7 @@ export class DokimosExamRuntimeService {
      */
     async open(attemptId: number, prepared: DokimosPreparedExam): Promise<void> {
         const bridge = dokimosNative();
-        if (!bridge) { throw new Error('Native protection is unavailable.'); }
+        if (!bridge) { throw new Error('Device protection is unavailable.'); }
         const site = CoreSites.getRequiredCurrentSite();
         const siteId = site.getId();
         const openingLifecycle = this.lifecycle;
@@ -181,8 +194,8 @@ export class DokimosExamRuntimeService {
             throw new Error('Examination navigation changed. Open this attempt again to restore protection.');
         }
         if (this.session?.id === session.id && this.siteId === siteId) {
-            this.clock.synchronize(session.servertime, session.deadline, requestStarted);
-            if (this.status.value.protectionLost) { await this.retryProtection(); }
+            this.applySnapshot(session, requestStarted);
+            if (!this.status.value.locked && this.status.value.protectionLost) { await this.retryProtection(); }
 
             return;
         }
@@ -192,6 +205,12 @@ export class DokimosExamRuntimeService {
         this.siteId = siteId;
         this.site = site;
         this.session = session;
+        this.foreground = !document.hidden;
+        this.verifiedPresence = this.foreground;
+        this.awaySince = this.foreground ? undefined : performance.now();
+        this.lastServerContact = requestStarted;
+        this.warningIds.clear();
+        this.confirmedLock = !!session.locked;
         this.storageFault = false;
         this.lastCameraStatus = performance.now();
         this.clock.synchronize(session.servertime, session.deadline, requestStarted);
@@ -204,18 +223,9 @@ export class DokimosExamRuntimeService {
             }
         }));
         try {
-            await bridge.start({
-                sessionId: `${siteId}:${session.id}`,
-                serverTimeMs: session.servertime * 1000 + Math.max(0, performance.now() - receivedAt),
-                proctoring: policy.requirecamera && !policy.exempt,
-                secureScreen: policy.securewindow, blockClipboard: policy.blockclipboard, kiosk: false,
-                thresholds: {
-                    absenceMs: policy.faceabsenceseconds * 1000, multipleFacesMs: policy.multiplefaceseconds * 1000,
-                    headDeviationMs: policy.headposeseconds * 1000, obstructionMs: policy.faceabsenceseconds * 1000,
-                    maxRollDegrees: policy.maxroll, maxNoseOffset: policy.maxoffset / 100, cooldownMs: 10000,
-                },
-                preview: { x: Math.max(0, innerWidth - 112), y: Math.max(0, innerHeight - 236), width: 96, height: 128 },
-            });
+            if (!session.locked) {
+                await this.startMonitor(session, session.servertime * 1000 + Math.max(0, performance.now() - receivedAt));
+            }
             if (run !== this.lifecycle) { throw new Error('Examination verification was cancelled.'); }
         } catch (error) {
             if (run === this.lifecycle) { await this.stop(); }
@@ -224,17 +234,125 @@ export class DokimosExamRuntimeService {
         if (policy.blockclipboard) {
             ['copy', 'cut', 'paste'].forEach(name => document.addEventListener(name, this.clipboardListener, true));
         }
+        document.addEventListener('visibilitychange', this.visibilityListener);
+        window.addEventListener('pagehide', this.pageHideListener);
         this.update({ active: true, protectionLost: this.storageFault,
-            message: 'Protection active · flags are reviewed by an examiner', pending: 0 });
+            message: 'Protection active · three face alerts lock the test', pending: 0,
+            locked: !!session.locked, warningcount: session.warningcount ?? 0 });
+        this.applySnapshot(session, requestStarted);
         this.ticker = setInterval(() => NgZone.run(() => {
             this.update({ remaining: this.clock.remaining() });
-            if (policy.requirecamera && !policy.exempt && performance.now() - this.lastCameraStatus > 5000) {
+            const now = performance.now();
+            if (policy.enabled && !policy.exempt && !this.status.value.locked &&
+                    ((this.awaySince !== undefined && now - this.awaySince >= 300000) ||
+                    now - this.lastServerContact >= 300000)) {
+                this.lockLocally('The test is locked after five minutes away or without a server check. Contact your teacher.');
+            }
+            if (!this.status.value.locked && this.foreground && policy.requirecamera && !policy.exempt &&
+                    now - this.lastCameraStatus > 5000) {
                 this.update({ protectionLost: true,
                     message: 'Camera verification interrupted. Retry verification before continuing.' });
             }
         }), 1000);
-        this.nextServerCheck = performance.now() + 30000;
+        this.nextServerCheck = 0;
         void this.flush();
+    }
+
+    private async startMonitor(session: DokimosSession, serverTimeMs = session.servertime * 1000): Promise<void> {
+        const bridge = dokimosNative();
+        if (!bridge || !this.siteId) { throw new Error('Device protection is unavailable.'); }
+        const policy = session.policy;
+        await bridge.start({
+            sessionId: `${this.siteId}:${session.id}`, serverTimeMs,
+            proctoring: policy.requirecamera && !policy.exempt,
+            secureScreen: policy.securewindow, blockClipboard: policy.blockclipboard, kiosk: false,
+            thresholds: {
+                absenceMs: policy.faceabsenceseconds * 1000, multipleFacesMs: policy.multiplefaceseconds * 1000,
+                headDeviationMs: policy.headposeseconds * 1000, obstructionMs: policy.faceabsenceseconds * 1000,
+                maxRollDegrees: policy.maxroll, maxNoseOffset: policy.maxoffset / 100, cooldownMs: 10000,
+            },
+            preview: { x: Math.max(0, innerWidth - 112), y: Math.max(0, innerHeight - 236), width: 96, height: 128 },
+        });
+        this.monitoring = true;
+        this.cameraSuspendedForLock = false;
+        this.lastCameraStatus = performance.now();
+    }
+
+    private lockLocally(message: string): void {
+        this.update({ locked: true, message });
+        if (this.monitoring && !this.cameraSuspendedForLock) {
+            this.cameraSuspendedForLock = true;
+            void dokimosNative()?.pauseCamera().catch(() => undefined);
+        }
+    }
+
+    /** Apply server locks before permitting further answer edits. Moodle still owns the examination deadline. */
+    private applySnapshot(latest: DokimosSession, started: number): void {
+        if (!this.session) { return; }
+        const wasLocked = this.status.value.locked;
+        Object.assign(this.session, latest);
+        this.lastServerContact = started;
+        this.clock.synchronize(latest.servertime, latest.deadline, started);
+        const ended = ['finished', 'abandoned'].includes(latest.state) ||
+            (latest.deadline > 0 && latest.servertime >= latest.deadline);
+        this.update({ ended });
+        const count = latest.warningcount ?? 0;
+        if (latest.locked) {
+            this.confirmedLock = true;
+            this.update({ warningcount: count });
+            this.lockLocally(ended ? 'This attempt has ended. An unlock code cannot extend the examination deadline.' :
+                latest.lockreason === 'face_anomalies' ?
+                'The test is locked after three face-detection alerts. Ask the test creator for a one-use unlock code.' :
+                'The test is locked after five minutes away. Ask the test creator for a one-use unlock code.');
+        } else if (wasLocked && this.confirmedLock) {
+            this.confirmedLock = false;
+            this.warningIds.clear();
+            this.awaySince = this.foreground ? undefined : performance.now();
+            this.update({ locked: false, warningcount: count, protectionLost: true,
+                message: 'Your teacher unlocked this test. Retry protection to continue. The timer has kept running.' });
+        } else if (!wasLocked) {
+            this.update({ locked: false, warningcount: Math.max(count, this.status.value.warningcount ?? 0) });
+        }
+    }
+
+    /** Presence requests are ordered so a delayed background request cannot overtake a later foreground request. */
+    private setPresence(foreground: boolean): Promise<void> {
+        const site = this.site;
+        const session = this.session;
+        const run = this.lifecycle;
+        if (!site || !session) { return Promise.resolve(); }
+        this.foreground = foreground;
+        const revision = ++this.presenceRevision;
+        this.verifiedPresence = false;
+        this.awaySince = foreground ? this.awaySince : this.awaySince ?? performance.now();
+        if (!foreground && !this.status.value.locked && !session.policy.exempt) {
+            this.update({ protectionLost: true, message: 'Return within five minutes or this test will lock. The timer continues.' });
+        }
+        this.nextServerCheck = 0;
+        this.presenceTask = this.presenceTask.catch(() => undefined).then(async () => {
+            if (run !== this.lifecycle) { return; }
+            const started = performance.now();
+            const latest = await site.write<DokimosSession>('local_dokimos_set_presence', {
+                attemptid: session.attemptid, foreground,
+            });
+            if (run !== this.lifecycle) { return; }
+            this.applySnapshot(latest, started);
+            if (revision === this.presenceRevision) {
+                this.verifiedPresence = true;
+                if (foreground && !this.status.value.locked) {
+                    this.awaySince = undefined;
+                    if (!this.session?.policy.requirecamera && !this.storageFault) {
+                        this.update({ protectionLost: false, message: 'Protection active · three face alerts lock the test' });
+                    }
+                }
+            }
+        }).catch(() => {
+            if (run === this.lifecycle && !this.status.value.locked) {
+                this.update({ protectionLost: true, message: 'Reconnect to verify this test before continuing.' });
+            }
+        });
+
+        return this.presenceTask;
     }
 
     /**
@@ -243,11 +361,29 @@ export class DokimosExamRuntimeService {
      * @param event Native observation for the current session.
      */
     private observe(event: DokimosNativeEvent): void {
+        if (event.type === 'app_backgrounded') { void this.setPresence(false); }
+        if (event.type === 'app_resumed') { void this.setPresence(true); }
         if (event.type === 'status') {
             this.lastCameraStatus = performance.now();
-            if (!this.storageFault && this.status.value.protectionLost) {
+            if (!this.storageFault && this.foreground && this.verifiedPresence && !this.status.value.locked &&
+                    this.status.value.protectionLost) {
                 this.update({ protectionLost: false, message: 'Camera verification restored · continue your examination' });
             }
+
+            return;
+        }
+        if (this.status.value.locked) { void this.flush(); return; }
+        if (this.foreground && this.session?.policy.requirecamera && !this.session.policy.exempt &&
+                ['face_absent', 'multiple_faces', 'head_deviation', 'camera_obstructed'].includes(event.type) &&
+                !this.warningIds.has(event.id)) {
+            this.warningIds.add(event.id);
+            const count = (this.status.value.warningcount ?? 0) + 1;
+            this.update({ warningcount: count,
+                message: `Warning ${count} of 3: ${event.type.replace(/_/g, ' ')}. Three face alerts lock the test.` });
+            if (count >= 3) {
+                this.lockLocally('The test is locked after three face alerts. Synchronizing the lock with your teacher.');
+            }
+            void this.flush();
 
             return;
         }
@@ -269,22 +405,45 @@ export class DokimosExamRuntimeService {
             throw new Error('Open the authenticated examination before retrying device protection.');
         }
         const run = this.lifecycle;
+        if (this.status.value.locked) { throw new Error('Only a one-use code from the test creator can unlock this attempt.'); }
+        await this.setPresence(!document.hidden);
+        if (!this.verifiedPresence) { throw new Error('Reconnect to the server before retrying protection.'); }
+        if (this.status.value.locked || !this.foreground) { throw new Error('Return to the test and ask your teacher to unlock it.'); }
         if (this.storageFault) {
             const key = dokimosStorageKey(this.siteId, 'storagecheck', this.session.id);
             await bridge.secureSet(key, 'verified');
             await bridge.secureRemove(key);
             this.storageFault = false;
         }
-        if (this.session.policy.requirecamera && !this.session.policy.exempt) {
+        if (!this.monitoring) {
+            await this.startMonitor(this.session);
+        } else if (this.session.policy.requirecamera && !this.session.policy.exempt) {
             const permission = await bridge.requestCameraPermission() as { granted: boolean };
             if (!permission.granted) { throw new Error('Enable camera permission or contact your examiner for an accommodation.'); }
             await bridge.resumeCamera();
+            this.cameraSuspendedForLock = false;
         }
         if (run === this.lifecycle) {
             this.lastCameraStatus = performance.now();
             this.update({ protectionLost: false, message: 'Device protection restored' });
             await this.flush();
         }
+    }
+
+    /** Redeem only the code issued for this authenticated student's current attempt; never persist the plaintext code. */
+    async unlock(token: string): Promise<void> {
+        const site = this.site;
+        const session = this.session;
+        const run = this.lifecycle;
+        if (!site || !session || site.getId() !== CoreSites.getCurrentSiteId()) {
+            throw new Error('Open your examination before entering its unlock code.');
+        }
+        const started = performance.now();
+        const latest = await site.write<DokimosSession>('local_dokimos_redeem_unlock', { sessionid: session.id, token });
+        if (run !== this.lifecycle || site.getId() !== CoreSites.getCurrentSiteId()) { return; }
+        this.confirmedLock = true;
+        this.applySnapshot(latest, started);
+        this.awaySince = undefined;
     }
 
     /**
@@ -343,18 +502,21 @@ export class DokimosExamRuntimeService {
             const uploaded = await this.uploadBatch(site, own, session.id);
             if (run !== this.lifecycle) { return; }
             this.update({ pending: own.length - uploaded });
-            if (performance.now() >= this.nextServerCheck) {
+            if (uploaded > 0 || performance.now() >= this.nextServerCheck) {
+                await this.presenceTask;
                 const started = performance.now();
-                const latest = await site.write<DokimosSession>('local_dokimos_get_session', { attemptid: session.attemptid });
+                const latest = await site.write<DokimosSession>('local_dokimos_get_session', {
+                    attemptid: session.attemptid, foreground: this.foreground,
+                });
                 if (run !== this.lifecycle) { return; }
-                this.clock.synchronize(latest.servertime, latest.deadline, started);
+                this.applySnapshot(latest, started);
                 this.nextServerCheck = performance.now() + 30000;
             }
             this.failures = 0;
         } catch {
             if (run === this.lifecycle) {
                 this.failures++;
-                if (!this.status.value.protectionLost) {
+                if (!this.status.value.protectionLost && !this.status.value.locked) {
                     this.update({ message: 'Monitoring sync interrupted · events remain encrypted on this device' });
                 }
             }
@@ -409,17 +571,30 @@ export class DokimosExamRuntimeService {
 
     /** Leaving the player releases hardware without declaring the attempt submitted. */
     async stop(): Promise<void> {
+        // Best effort on navigation; a killed app/browser is enforced by the server's missing-heartbeat deadline.
+        if (this.site && this.session) {
+            void this.site.write('local_dokimos_set_presence', {
+                attemptid: this.session.attemptid, foreground: false,
+            }).catch(() => undefined);
+        }
         const run = ++this.lifecycle;
         clearTimeout(this.timer);
         clearInterval(this.ticker);
         this.unsubscribe?.();
         this.unsubscribe = undefined;
+        document.removeEventListener('visibilitychange', this.visibilityListener);
+        window.removeEventListener('pagehide', this.pageHideListener);
         ['copy', 'cut', 'paste'].forEach(name => document.removeEventListener(name, this.clipboardListener, true));
         this.session = undefined;
         this.site = undefined;
         this.siteId = undefined;
+        this.monitoring = false;
+        this.cameraSuspendedForLock = false;
+        this.warningIds.clear();
         await dokimosNative()?.stop();
-        if (run === this.lifecycle) { this.status.next({ active: false, message: '', pending: 0, protectionLost: false }); }
+        if (run === this.lifecycle) {
+            this.status.next({ active: false, message: '', pending: 0, protectionLost: false, locked: false, warningcount: 0 });
+        }
     }
 
     private update(status: Partial<DokimosRuntimeStatus>): void {

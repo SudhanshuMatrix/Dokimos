@@ -1,6 +1,6 @@
 # Run Dokimos with Docker
 
-This setup starts the browser development app and the real Moodle backend together. It includes the two Dokimos Moodle plugins, PostgreSQL, an internal web proxy and Moodle cron. Native camera proctoring, secure examination mode and Android Keystore features require the Android app; they are unavailable in the browser preview.
+This setup starts the browser development app and the real Moodle backend together. It includes the two Dokimos Moodle plugins, PostgreSQL, an internal web proxy and Moodle cron. The browser supports local camera monitoring when camera, model and encrypted browser storage checks succeed. Android secure-window screenshot protection and Android Keystore features require the Android app.
 
 ## Requirements
 
@@ -51,6 +51,7 @@ If `.env` already exists, initialization preserves it byte for byte. A manually 
 | `make stop` | Stop containers, keeping their data |
 | `make down` | Remove containers/networks, retaining database and Moodle file volumes |
 | `make run` | Rebuild as needed and perform the complete repeatable startup |
+| `make upgrade` | Stop application services and run Moodle/plugin database migrations without deleting volumes |
 | `make logs` | Follow the last 100 log lines; Ctrl-C exits the log view |
 | `make status` | Show service state |
 | `make health` | Check the Moodle CLI, HTTP backend route and browser app |
@@ -61,6 +62,35 @@ If `.env` already exists, initialization preserves it byte for byte. A manually 
 No Makefile target deletes persistent volumes. Do not add `-v` or `--volumes` to `docker compose down` when you need to keep accounts, exams and answers. Back up both the database and Moodle file area using [the backup guide](../backend/DEPLOYMENT.md#backup), and preserve `.env` separately in private storage.
 
 To deliberately re-enable the mobile REST service after changing its settings, run `docker compose run --rm setup configure`. This also restores the default Dokimos site name. Ordinary `make run` and `make setup` do not perform that reset on existing sites.
+
+## Update an existing installation
+
+New Moodle plugin versions can add database fields or tables. `make run` preserves
+an installed site's bootstrap settings and does not replace Moodle's migration
+process. Before applying an update, take a verified backup of the database and
+Moodle file area using [the backup guide](../backend/DEPLOYMENT.md#backup), and
+keep the matching deployment revision and private `.env` configuration.
+
+During an examination-free maintenance window, after updating the source:
+
+```sh
+make build
+make upgrade
+make up
+make health
+```
+
+`make upgrade` stops the browser app, web proxy, Moodle and cron, then runs Moodle
+migrations as `www-data`. It does not drop or replace persistent volumes. Leave
+the services stopped if migration fails and inspect the error before retrying.
+Restore the pre-update database and file area together if a rollback is needed;
+changing the image alone does not undo a schema migration.
+
+Use the same Compose and environment options on every command. For example,
+replace these with `make COMPOSE=docker-compose build`, `make
+COMPOSE=docker-compose upgrade`, and `make COMPOSE=docker-compose up` when using
+the standalone Compose executable. An alternative `ENV_FILE` must also be passed
+consistently.
 
 ## Configuration
 
@@ -77,6 +107,14 @@ DOKIMOS_WWWROOT=http://localhost:8080
 If the Moodle port changes, update `DOKIMOS_WWWROOT` to match. Keep the same public Moodle URL after installation; follow Moodle's URL-migration procedure if moving an existing site. Localhost HTTP is allowed for development. Public institutions require trusted HTTPS, and both the browser app and Moodle must be served over HTTPS to avoid mixed-content requests.
 
 Both web ports bind to loopback by default; PostgreSQL has no published host port. For a host Caddy proxy that preserves the public Host header and terminates HTTPS, use `DOKIMOS_ALLOW_HTTP=0`, `DOKIMOS_SSL_PROXY=1` and `DOKIMOS_REVERSE_PROXY=0`. Moodle's `reverseproxy` flag is for a proxy that sends a different internal Host. Configure trusted proxy IP handling and review rate limits before allowing a class to log in. See [production deployment](../backend/DEPLOYMENT.md#production-https-and-proxy-configuration).
+
+For a camera-monitored browser quiz, turn off **Require screenshot-blocking secure
+window (Android only)** in that quiz's Dokimos policy. Browsers report this native
+capability as unavailable and cannot bypass a policy that requires it. Keep the
+camera requirement enabled when monitoring is needed. Use HTTPS for public
+browser access; localhost is the development exception. See
+[lock and creator recovery behavior](PROCTORING.md#protected-attempt-locks-and-creator-recovery)
+before configuring a real examination.
 
 Other Makefile options:
 

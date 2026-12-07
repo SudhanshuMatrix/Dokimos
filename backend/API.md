@@ -20,7 +20,7 @@ Authenticate through `/login/token.php` using `service=moodle_mobile_app`. Send 
 3. `mod_quiz_start_attempt(quizid, preflightdata=[{name:'dokimosgrant', value:grant}, ...])`. Include any other Moodle preflight values such as an examination password. The returned attempt is the real Moodle attempt; its timer has now started.
 4. `local_dokimos_open_session(attemptid, deviceid, consentversion, grant)`. Bind the grant before requesting questions. Retrying with the same tuple returns the same session. A different device/grant is rejected.
 5. Continue using ordinary `mod_quiz_get_attempt_data`, `mod_quiz_save_attempt`, `mod_quiz_get_attempt_summary` and `mod_quiz_process_attempt` with `dokimosgrant` in **every** preflight data array. The access rule deliberately never caches consent in a PHP session.
-6. Periodically call `local_dokimos_get_session(attemptid)` to refresh effective server time/deadline/state. Native timestamps should be anchored to this server time plus monotonic elapsed time. They remain client assertions, not the authority for answer acceptance.
+6. Call `local_dokimos_get_session(attemptid, foreground=true)` at least every 30 seconds while visible. Send `foreground=false` while hidden and `local_dokimos_set_presence(attemptid, foreground)` immediately on visibility/native lifecycle transitions. These calls refresh effective server time/deadline/state; only a foreground call refreshes the heartbeat. Native timestamps should be anchored to this server time plus monotonic elapsed time. They remain client assertions, not the authority for answer acceptance.
 7. Submit using Moodle's normal `mod_quiz_process_attempt(..., finishattempt=true)`. Then call `local_dokimos_finish_session(sessionid)`. Finish is idempotent after Moodle has finished/abandoned the attempt; it cannot submit or discard answers itself.
 
 If the app terminates between steps 3 and 4, recover the real attempt and stored grant and perform step 4 **before** asking Moodle for attempt data. The five-minute grant expiry prevents new starts; it does not prevent later binding when the owned core attempt's **server-recorded start** fell inside the grant's original validity window and the examination deadline has not passed. Cleanup preserves a grant needed by such a live attempt. An already-bound live attempt retains its credential after issuance expiry.
@@ -34,7 +34,10 @@ An unused expired grant, or a grant bound to a terminal/missing attempt, produce
 | `local_dokimos_get_policy` | `quizid:int` | Policy below; capabilities derived from Moodle |
 | `local_dokimos_prepare_session` | `quizid:int`, `deviceid:string`, `consentversion:string`, optional `grant:string` | `{grant, expires, servertime}` |
 | `local_dokimos_open_session` | `attemptid:int`, `deviceid:string`, `consentversion:string`, `grant:string` | Session below |
-| `local_dokimos_get_session` | `attemptid:int` | Session, with current Moodle state and effective deadline |
+| `local_dokimos_get_session` | `attemptid:int`, optional `foreground:bool=true` | Session, with current Moodle state, lock and effective deadline |
+| `local_dokimos_set_presence` | `attemptid:int`, `foreground:bool` | Same session snapshot; enforce elapsed absence before restoring presence |
+| `local_dokimos_issue_unlock` | `sessionid:int` | `{token,expires}`; exact recorded creator teacher only |
+| `local_dokimos_redeem_unlock` | `sessionid:int`, `token:string` | Session; intended student or exact recorded creator only |
 | `local_dokimos_append_events` | `sessionid:int`, `events:array` | `{accepted:string[], servertime}` |
 | `local_dokimos_finish_session` | `sessionid:int` | Terminal Moodle session state |
 | `local_dokimos_get_review` | `quizid:int`, optional `page:int=0`, `pagesize:int=50` (1–100) | `{total,page,events,summary:{sessions,active,events,unreviewed}}` |
@@ -79,11 +82,27 @@ All timestamps are Unix **seconds**. The native bridge emits milliseconds and th
   "servertime": 1796500000,
   "deadline": 1796501800,
   "state": "inprogress",
+  "locked": false,
+  "lockreason": "",
+  "warningcount": 0,
+  "backgroundsince": 0,
   "policy": { "...": "the accepted policy snapshot, using the full policy schema above" }
 }
 ```
 
 The possible states are Moodle's `inprogress`, `overdue`, `finished` and `abandoned`. The example is illustrative schema data, not a production credential or an example of a completed examination.
+
+### Locks and creator authorization
+
+A protected attempt locks when its background interval or missing foreground heartbeat reaches **300 seconds**, or after **three distinct duration-confirmed foreground camera anomalies**. `lockreason` is `background_timeout`, `heartbeat_timeout` or `face_anomalies`; `warningcount` is the count since the last unlock. Face absence and obstruction use `faceabsenceseconds`, multiple faces uses `multiplefaceseconds`, and head deviation uses `headposeseconds`. Events must carry `details.durationms` at or above that threshold. Duplicate event IDs never add warnings. Events received while backgrounded, and delayed camera events from before a foreground return or unlock, do not add warnings. Returning presence or reopening a session cannot erase an elapsed absence. The scheduled task checks missing clients each minute, while every session/core access check also enforces the exact elapsed threshold.
+
+`append_events` never refreshes the foreground heartbeat. Lifecycle events can record a background interval but cannot override equal/newer explicit presence. All mutation paths share one attempt lock. Existing accepted protected session policies continue to apply if the current policy is later disabled or an accommodation is added.
+
+Open/get/presence return a locked snapshot so clients can show the lock screen; protected core quiz reads, answer saves and submission are blocked until authorization. A lock never deletes saved answers, changes grades, submits the attempt or extends Moodle's effective deadline. Moodle's normal time-expiry/cron processing continues. A finished, abandoned, overdue or expired attempt cannot be unlocked.
+
+Only the teacher recorded by the quiz-creation observer, who still has examination management/review capabilities and group access, can issue a code or redeem one as a teacher. Another teacher, manager or site administrator has no implicit authority to issue for that creator. Historical quizzes have no assumed creator: a site administrator must explicitly assign an active enrolled examination teacher in the policy page. Later administrator reassignment revokes outstanding codes.
+
+Issuance returns a 64-character hexadecimal secret (256 random bits), displayed once by the teacher UI. Only its SHA-256 hash is stored. The authorization expires after 600 seconds, belongs to exactly one student/session/attempt, and is atomically consumed once. Issuing another code revokes previous unused codes. Issuance is limited to 10 codes per creator/session in 15 minutes; redemption allows 10 failed guesses per session in 5 minutes. Send codes only in authenticated POST bodies and never in URLs, logs or event metadata. The student enters the code, or its creator applies it on that student's unlock page. Redemption clears the lock, current warning count and absence interval; it preserves the original answer data and deadline. A later lock requires a newly issued code.
 
 ### Event ingestion
 
@@ -134,6 +153,6 @@ Every review appends a new record, records a structured Moodle event and leaves 
 
 ## Error handling
 
-Moodle returns normal REST exception objects (`exception`, `errorcode`, `message`). Authentication/authorization failures and invalid metadata must not be retried blindly. `ratelimited` and `locktimeout` are retryable with bounded exponential backoff and jitter; retain unacknowledged local data. An `idempotencyconflict` indicates a client queue bug requiring investigation. A `sessionclosed` or terminal state stops answer retry/monitoring according to the Moodle result, while already-recorded valid advisory events can still be synchronized within retention.
+Moodle returns normal REST exception objects (`exception`, `errorcode`, `message`). Authentication/authorization failures and invalid metadata must not be retried blindly. `ratelimited` and `locktimeout` are retryable with bounded exponential backoff and jitter; retain unacknowledged local data. An `idempotencyconflict` indicates a client queue bug requiring investigation. A `sessionlocked` response requires the lock screen and creator authorization before further answer retries. A `sessionclosed` or terminal state stops answer retry/monitoring according to the Moodle result, while already-recorded valid advisory events can still be synchronized within retention.
 
 The server does not trust client roles, deadlines, grades, elapsed times or detector outcomes. The normal Moodle token remains required even when a valid Dokimos grant exists.

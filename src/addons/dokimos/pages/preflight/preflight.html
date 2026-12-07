@@ -12,9 +12,9 @@
         <core-loading [hideUntil]="!loading">
             @if (!supported) {
                 <div class="dokimos-card dokimos-error" role="alert">
-                    <h3>Android app required</h3>
-                    <p>This browser cannot provide the required native camera checks and screen protection.
-                        Open this examination in the Dokimos Android app.</p>
+                    <h3>Device protection unavailable</h3>
+                    <p>Use the Dokimos Android app or a supported browser over HTTPS with camera access and private storage.
+                        Browser exams cannot block screenshots or other applications.</p>
                 </div>
             }
             @if (error) { <p class="dokimos-card dokimos-error" role="alert">{{ error }}</p> }
@@ -38,7 +38,11 @@
                 <h3>Understand what is recorded</h3>
                 <p>{{ policy?.notice }}</p>
                 <p class="dokimos-muted">Camera processing stays on your device. Timestamped activity metadata is sent to your
-                    institution for manual review. AI flags do not determine your grade or disqualify you.</p>
+                    institution for review. Three sustained face alerts lock this test until its creator authorizes a one-use code.
+                    Leaving for five minutes, or missing server checks for that long, also locks the attempt.
+                    Locks preserve saved answers and do not automatically change grades.</p>
+                <p class="dokimos-muted">Browser recovery data is encrypted in this browser profile. Browser checks cannot
+                    prevent screenshots or guarantee which other applications are open.</p>
                 <p class="dokimos-muted">Retention: {{ policy?.retentiondays }} days. Contact your institution for access,
                     correction or an accessibility accommodation.</p>
                 <ion-checkbox [(ngModel)]="consent" labelPlacement="end" class="ion-text-wrap">

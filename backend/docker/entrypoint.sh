@@ -8,6 +8,9 @@ fi
 if [ "$1" = "configure" ]; then
     exec su -s /bin/sh www-data -c 'php /opt/dokimos/configure.php'
 fi
+if [ "$1" = "upgrade" ]; then
+    exec su -s /bin/sh www-data -c 'php /var/www/html/admin/cli/upgrade.php --non-interactive'
+fi
 if [ "$1" = "cron" ]; then
     trap 'exit 0' TERM INT
     while true; do

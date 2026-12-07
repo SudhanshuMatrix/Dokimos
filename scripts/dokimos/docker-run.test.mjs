@@ -152,3 +152,18 @@ test('make build rejects an unsafe settings filename before sending a Docker con
         assert.deepEqual(f.calls(), []);
     } finally { f.clean(); }
 });
+
+test('make upgrade stops writers and propagates migration failure without deleting data', () => {
+    const f = fixture();
+    try {
+        const result = f.run('upgrade', { fail: 'run --rm setup upgrade' });
+        assert.notEqual(result.status, 0);
+        assert.deepEqual(f.actions(), [
+            ['stop', 'cron', 'web', 'moodle', 'app'],
+            ['up', '-d', '--wait', '--wait-timeout', '180', 'db'],
+            ['run', '--rm', 'setup', 'upgrade'],
+        ]);
+        assert.ok(!f.calls().some(call => call.args.includes('-v') || call.args.includes('--volumes')));
+        assert.ok(!f.actions().some(args => args.includes('build')));
+    } finally { f.clean(); }
+});

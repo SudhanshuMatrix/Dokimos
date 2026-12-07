@@ -16,6 +16,8 @@ implemented data flow; it is not a substitute for an institution's privacy notic
 | Moodle quiz response cache | Encrypted native payloads with opaque SQLite references on Android | Reuse authenticated question/review responses |
 | Front-camera frames and face keypoints | Transient device memory | On-device face and obstruction observations |
 | Proctoring events | Encrypted pending device queue; Moodle extension after synchronization | Human examination review |
+| Foreground monitoring contact, lock reason and face-event count | Moodle extension, bound to a participant and attempt | Enforce the disclosed temporary answering lock and permit creator recovery |
+| Creator ownership and unlock-code records | Moodle extension; code hash, expiry, issuing teacher and use state | Restrict recovery to the recorded creator and prevent reuse across students or attempts |
 | Handwritten answer photos and other attachments | Student-selected capture/upload flow, temporary device files and Moodle file storage | Evaluate submitted work |
 
 The native face-monitoring plugin does not persist or transmit frames, audio,
@@ -46,6 +48,24 @@ Face detection is not identity verification. No face-photo matching is implement
 If that feature is added later, it requires a separate consented enrollment flow,
 model review, minimization, security and retention design; existing consent must
 not silently expand to biometric identification.
+
+## Temporary locks and recovery codes
+
+The examination notice must explain the five-minute foreground-contact limit and
+three-event face limit before the student consents. These limits can stop answering
+temporarily while the original Moodle timer continues. A lock preserves recoverable
+answers and does not itself change grades. It is not proof of misconduct. Provide
+an accessible way to contact the creator teacher and obtain an accommodation or
+human review.
+
+Only the recorded creator teacher can issue a ten-minute, one-use code for a
+particular student's attempt. New codes revoke earlier unused codes. The server
+stores a one-way hash rather than the raw code; the teacher page displays the raw
+code once on a non-cacheable POST response. The creator may redeem it directly or
+give it privately to that student. Keep it out of URLs, request logs, review notes
+and shared screenshots. Its use resets the monitoring cycle but does not extend
+the deadline. Ownership assignments, issuance and consumption are administrative
+records; retain them under the institutional policy and Moodle privacy workflows.
 
 ## Local encryption and lifecycle
 
@@ -112,6 +132,13 @@ The camera is closed on background, stop, WebView reset and plugin destruction.
 Explicit answer-photo capture pauses the monitoring camera and records the
 handoff. The secure-screen flag is an Android window protection, not a guarantee
 against external cameras or a compromised device.
+
+The browser bridge processes camera frames locally and stores encrypted pending
+records in IndexedDB. Its encryption key is protected by the browser profile,
+not Android Keystore; do not describe browser records as hardware-backed. Browser
+profile erasure can destroy unsynchronized work. A browser cannot block OS-level
+screenshots. Browser examinations therefore require the institution to turn off
+the Android-only secure-window requirement explicitly.
 
 ## Server retention and access
 

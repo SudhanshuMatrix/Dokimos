@@ -35,6 +35,7 @@ export function normalizeDokimosEvent(event: DokimosNativeEvent, scope: string):
         }
     };
     if (cameraObservations.has(event.type)) {
+        numeric('durationms', event.details.durationMs, 0, 86400000);
         numeric('facecount', event.details.faceCount, 0, 100);
         numeric('roll', event.details.rollDegrees, -180, 180);
         numeric('offset', typeof event.details.noseOffset === 'number' ? event.details.noseOffset * 100 : undefined, 0, 100);

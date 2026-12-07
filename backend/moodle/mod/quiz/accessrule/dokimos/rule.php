@@ -14,11 +14,22 @@ class quizaccess_dokimos extends access_rule_base {
     public static function make(quiz_settings $quizobj, $timenow, $canignoretimelimits) {
         global $USER;
         $configured = policy::configured((int)$quizobj->get_quizid());
-        if (!$configured['enabled'] || $quizobj->is_preview_user() ||
-                policy::is_exempt((int)$quizobj->get_quizid(), (int)$USER->id)) {
+        global $DB;
+        $protected = false;
+        foreach ($DB->get_records_sql("SELECT s.* FROM {local_dokimos_session} s JOIN {quiz_attempts} a ON a.id = s.attemptid
+                WHERE s.quizid = :quizid AND s.userid = :userid AND a.state IN ('inprogress', 'overdue')",
+                ['quizid' => $quizobj->get_quizid(), 'userid' => $USER->id]) as $session) {
+            if (\local_dokimos\protection::applies($session)) { $protected = true; break; }
+        }
+        if (!$protected && ($quizobj->is_preview_user() ||
+                !$configured['enabled'] || policy::is_exempt((int)$quizobj->get_quizid(), (int)$USER->id))) {
             return null;
         }
         return new self($quizobj, $timenow);
+    }
+
+    public function prevent_access() {
+        return sessions::access_error((int)$this->quiz->id) ?: false;
     }
 
     public function description() {
@@ -41,7 +52,7 @@ class quizaccess_dokimos extends access_rule_base {
             sessions::validate_grant((int)$this->quiz->id, $attemptid ? (int)$attemptid : null,
                 (string)($data['dokimosgrant'] ?? ''));
         } catch (moodle_exception $error) {
-            $errors['dokimosgrant'] = get_string('invalidgrant', 'local_dokimos');
+            $errors['dokimosgrant'] = get_string($error->errorcode === 'sessionlocked' ? 'sessionlocked' : 'invalidgrant', 'local_dokimos');
         }
         return $errors;
     }
@@ -56,6 +67,7 @@ class quizaccess_dokimos extends access_rule_base {
         foreach ($sessions as $session) {
             \local_dokimos\retention::delete_session((int)$session->id);
         }
+        $DB->delete_records('local_dokimos_owner', ['quizid' => $quiz->id]);
         $DB->delete_records('local_dokimos_policy', ['quizid' => $quiz->id]);
         $DB->delete_records('local_dokimos_exemption', ['quizid' => $quiz->id]);
         $DB->delete_records('local_dokimos_grant', ['quizid' => $quiz->id]);

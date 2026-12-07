@@ -55,7 +55,7 @@ final class sessions {
         require_capability('mod/quiz:attempt', $context);
         $devicehash = self::device_hash($deviceid);
         $policy = policy::get($quizid);
-        if (!$policy['enabled']) {
+        if (!$policy['enabled'] && $token === '') {
             throw new \moodle_exception('proctoringdisabled', 'local_dokimos');
         }
         $lock = self::lock('prepare:' . $USER->id . ':' . $quizid);
@@ -84,6 +84,13 @@ final class sessions {
                     // An expired grant cannot start another attempt. It can recover a core start
                     // accepted during its validity window if connectivity failed before binding.
                     throw new \moodle_exception('invalidgrant', 'local_dokimos');
+                }
+                if ($grant->attemptid) {
+                    $attemptlock = self::lock('attempt:' . $grant->attemptid);
+                    try {
+                        $bound = $DB->get_record('local_dokimos_session', ['attemptid' => $grant->attemptid]);
+                        if ($bound) { protection::enforce($bound, self::own_attempt((int)$grant->attemptid)); }
+                    } finally { $attemptlock->release(); }
                 }
                 return ['grant' => $token, 'expires' => (int)$grant->expires, 'servertime' => time()];
             }
@@ -122,10 +129,18 @@ final class sessions {
             }
             return;
         }
-        $session = $DB->get_record('local_dokimos_session', ['attemptid' => $attemptid, 'grantid' => $grant->id]);
-        if (!$session || (int)$grant->attemptid !== $attemptid || (int)$session->userid !== (int)$grant->userid) {
-            throw new \moodle_exception('invalidgrant', 'local_dokimos');
-        }
+        $lock = self::lock('attempt:' . $attemptid);
+        try {
+            $session = $DB->get_record('local_dokimos_session', ['attemptid' => $attemptid, 'grantid' => $grant->id]);
+            if (!$session || (int)$grant->attemptid !== $attemptid || (int)$session->userid !== (int)$grant->userid) {
+                throw new \moodle_exception('invalidgrant', 'local_dokimos');
+            }
+            self::load_quiz();
+            protection::enforce($session, quiz_attempt::create($attemptid));
+            if (!empty($session->locked)) {
+                throw new \moodle_exception('sessionlocked', 'local_dokimos');
+            }
+        } finally { $lock->release(); }
     }
 
     /** Ownership is always verified before reading or mutating an examination session. */
@@ -158,8 +173,11 @@ final class sessions {
                 !hash_equals($grant->devicehash, $devicehash) || $grant->consentversion !== $consentversion) {
             throw new \moodle_exception('invalidgrant', 'local_dokimos');
         }
-        $lock = self::lock('grant:' . $grant->id);
+        $grantlock = self::lock('grant:' . $grant->id);
+        $lock = null;
         try {
+            $lock = self::lock('attempt:' . $attemptid);
+            $attempt = self::own_attempt($attemptid);
             $transaction = $DB->start_delegated_transaction();
             $grant = $DB->get_record('local_dokimos_grant', ['id' => $grant->id], '*', MUST_EXIST);
             $existing = $DB->get_record('local_dokimos_session', ['attemptid' => $attemptid]);
@@ -167,6 +185,7 @@ final class sessions {
                 if ((int)$existing->grantid !== (int)$grant->id) {
                     throw new \moodle_exception('sessionconflict', 'local_dokimos');
                 }
+                protection::presence($existing, $attempt, true);
                 $transaction->allow_commit();
                 return self::snapshot($existing, $attempt);
             }
@@ -191,12 +210,16 @@ final class sessions {
                 'contextid' => $attempt->get_context()->id, 'grantid' => $grant->id,
                 'policyjson' => json_encode($policy, JSON_THROW_ON_ERROR),
                 'deadline' => $deadline, 'state' => $attempt->get_state(),
-                'timecreated' => time(), 'lastseen' => time(),
+                'timecreated' => time(), 'lastseen' => $started,
+                'locked' => 0, 'lockreason' => '', 'lockedat' => 0, 'warningcount' => 0,
+                'warningepoch' => time(), 'backgroundsince' => 0, 'presenceat' => time(),
+                'unlockfails' => 0, 'unlockwindow' => 0, 'unlockcount' => 0,
                 'retainuntil' => max(time(), $deadline) + $policy['retentiondays'] * DAYSECS,
             ];
             $session->id = $DB->insert_record('local_dokimos_session', $session);
             $grant->attemptid = $attemptid;
             $DB->update_record('local_dokimos_grant', $grant);
+            protection::presence($session, $attempt, true);
             $transaction->allow_commit();
             return self::snapshot($session, $attempt);
         } catch (\Throwable $error) {
@@ -205,12 +228,13 @@ final class sessions {
             }
             throw $error;
         } finally {
-            $lock->release();
+            if ($lock) { $lock->release(); }
+            $grantlock->release();
         }
     }
 
     /** Re-read server state and apply Moodle's configured overdue behavior, never client-reported time. */
-    public static function get(int $attemptid): array {
+    public static function get(int $attemptid, bool $foreground = true): array {
         global $DB;
         $attempt = self::own_attempt($attemptid);
         $session = $DB->get_record('local_dokimos_session', ['attemptid' => $attemptid]);
@@ -220,8 +244,9 @@ final class sessions {
         $lock = self::lock('attempt:' . $attemptid);
         try {
             $attempt = self::own_attempt($attemptid);
+            $session = $DB->get_record('local_dokimos_session', ['attemptid' => $attemptid], '*', MUST_EXIST);
             $attempt->handle_if_time_expired(time(), true);
-            $session->lastseen = time();
+            protection::presence($session, $attempt, $foreground);
             $session->deadline = self::deadline($attempt);
             $session->state = $attempt->get_state();
             $policy = json_decode($session->policyjson, true, 16, JSON_THROW_ON_ERROR);
@@ -234,11 +259,14 @@ final class sessions {
         }
     }
 
-    private static function snapshot(\stdClass $session, quiz_attempt $attempt): array {
+    public static function snapshot(\stdClass $session, quiz_attempt $attempt): array {
         return [
             'id' => (int)$session->id, 'attemptid' => (int)$session->attemptid,
             'servertime' => time(), 'deadline' => self::deadline($attempt), 'state' => $attempt->get_state(),
             'policy' => json_decode($session->policyjson, true, 16, JSON_THROW_ON_ERROR),
+            'locked' => !empty($session->locked), 'lockreason' => (string)($session->lockreason ?? ''),
+            'warningcount' => (int)($session->warningcount ?? 0),
+            'backgroundsince' => (int)($session->backgroundsince ?? 0),
         ];
     }
 
@@ -253,9 +281,12 @@ final class sessions {
         if ($session->retainuntil < time()) {
             throw new \moodle_exception('sessionclosed', 'local_dokimos');
         }
-        $lock = self::lock('events:' . $sessionid);
+        $lock = self::lock('attempt:' . $session->attemptid);
         try {
             $transaction = $DB->start_delegated_transaction();
+            $session = $DB->get_record('local_dokimos_session', ['id' => $sessionid], '*', MUST_EXIST);
+            $attempt = self::own_attempt((int)$session->attemptid);
+            protection::enforce($session, $attempt);
             $accepted = [];
             $recent = $DB->count_records_select('local_dokimos_event', 'sessionid = :sessionid AND receivedat > :since',
                 ['sessionid' => $sessionid, 'since' => time() - 60]);
@@ -286,9 +317,11 @@ final class sessions {
                     'contextid' => $session->contextid, 'type' => $input['type'], 'occurredat' => $input['occurredat'],
                     'receivedat' => time(), 'details' => $details, 'payloadhash' => $hash,
                 ]);
+                protection::event($session, $attempt, $input, $details);
                 $accepted[] = $input['eventid'];
             }
-            $DB->set_field('local_dokimos_session', 'lastseen', time(), ['id' => $sessionid]);
+            protection::enforce($session, $attempt);
+            $DB->update_record('local_dokimos_session', $session);
             $transaction->allow_commit();
             return ['accepted' => $accepted, 'servertime' => time()];
         } catch (\Throwable $error) {
@@ -311,4 +344,48 @@ final class sessions {
         }
         return $snapshot;
     }
+    public static function get_owner(int $quizid): ?\stdClass { return protection::owner($quizid); }
+    public static function assign_owner(int $quizid, int $teacherid): void { protection::assign_owner($quizid, $teacherid); }
+    public static function can_unlock_quiz(int $quizid, int $userid = 0): bool { return protection::can_unlock($quizid, $userid); }
+    public static function can_issue_unlock(int $sessionid): bool {
+        global $DB;
+        $session = $DB->get_record('local_dokimos_session', ['id' => $sessionid]);
+        if (!$session || !self::can_unlock_quiz((int)$session->quizid)) { return false; }
+        try {
+            policy::require_review_user((int)$session->quizid, (int)$session->userid);
+            self::load_quiz();
+            $lock = self::lock('attempt:' . $session->attemptid);
+            try {
+                $session = $DB->get_record('local_dokimos_session', ['id' => $sessionid], '*', MUST_EXIST);
+                $attempt = quiz_attempt::create((int)$session->attemptid);
+                protection::enforce($session, $attempt);
+                $deadline = self::deadline($attempt);
+                return !empty($session->locked) && $attempt->get_state() === quiz_attempt::IN_PROGRESS &&
+                    (!$deadline || $deadline > time());
+            } finally { $lock->release(); }
+        } catch (\moodle_exception $error) { return false; }
+    }
+    public static function issue_unlock(int $sessionid): array { return protection::issue($sessionid); }
+    public static function redeem_unlock(int $sessionid, string $token): array { return protection::redeem($sessionid, $token); }
+    public static function set_presence(int $attemptid, bool $foreground): array { return self::get($attemptid, $foreground); }
+
+    public static function access_error(int $quizid): ?string {
+        global $DB, $USER;
+        $records = $DB->get_records('local_dokimos_session', ['quizid' => $quizid, 'userid' => $USER->id]);
+        self::load_quiz();
+        foreach ($records as $record) {
+            if (!protection::applies($record)) { continue; }
+            $attempt = quiz_attempt::create((int)$record->attemptid);
+            if (!in_array($attempt->get_state(), [quiz_attempt::IN_PROGRESS, quiz_attempt::OVERDUE], true)) { continue; }
+            $lock = self::lock('attempt:' . $record->attemptid);
+            try {
+                $record = $DB->get_record('local_dokimos_session', ['id' => $record->id], '*', MUST_EXIST);
+                $attempt = quiz_attempt::create((int)$record->attemptid);
+                protection::enforce($record, $attempt);
+                if (!empty($record->locked)) { return get_string('sessionlocked', 'local_dokimos'); }
+            } finally { $lock->release(); }
+        }
+        return null;
+    }
+
 }

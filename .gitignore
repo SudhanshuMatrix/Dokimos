@@ -72,6 +72,7 @@ Thumbs.db
 /src/assets/lib
 /src/assets/lang/*
 /src/assets/env.json
+/src/assets/dokimos/browser/
 /src/assets/fonts/icons.json
 
 /moodle.config.*.json

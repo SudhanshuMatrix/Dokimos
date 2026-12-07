@@ -18,6 +18,7 @@ const BuildEnvTask = require('./gulp/task-build-env');
 const BuildIconsJsonTask = require('./gulp/task-build-icons-json');
 const OverrideLangTask = require('./gulp/task-override-lang');
 const FreezeDependenciesTask = require('./gulp/task-freeze-dependencies');
+const BuildDokimosBrowserTask = require('./gulp/task-build-dokimos-browser');
 const gulp = require('gulp');
 
 const paths = {
@@ -49,6 +50,10 @@ gulp.task('icons', (done) => {
     new BuildIconsJsonTask().run(done);
 });
 
+gulp.task('dokimos-browser', async () => {
+    BuildDokimosBrowserTask();
+});
+
 gulp.task('freeze-dependencies', (done) => {
     new FreezeDependenciesTask().run(done);
 });
@@ -66,6 +71,7 @@ gulp.task(
         'lang',
         'env',
         'icons',
+        'dokimos-browser',
         ...(BuildBehatPluginTask.isBehatConfigured() ? ['behat'] : [])
     ]),
 );

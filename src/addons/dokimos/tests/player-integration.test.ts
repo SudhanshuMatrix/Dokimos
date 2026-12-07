@@ -361,6 +361,31 @@ describe('protected quiz player startup and successful-load recovery', () => {
         expect(acknowledge).toHaveBeenCalledWith(0, 'submitted-1');
     });
 
+    it.each(['camera retry', 'unlock'])('preserves dirty answers without reloading the current page after %s', async action => {
+        recover.mockResolvedValue(undefined);
+        await player.start();
+        await player.recovery;
+        const renderedQuestions = player.questions;
+        answer.value = 'latest answer before interruption';
+        mockSingleton(DokimosExamRuntime, {
+            retryProtection: async () => undefined,
+            unlock: async () => undefined,
+        });
+        jest.useFakeTimers();
+        if (action === 'unlock') {
+            player.dokimosUnlockCode = 'one-use-code';
+            await player.unlockDokimosAttempt();
+            expect(player.dokimosUnlockCode).toBe('');
+        } else {
+            await player.retryDokimosProtection();
+        }
+        await jest.advanceTimersByTimeAsync(250);
+        expect(player.questions).toBe(renderedQuestions);
+        expect(answer.value).toBe('latest answer before interruption');
+        expect(stage).toHaveBeenCalledWith(0, expect.objectContaining({ 'q123:1_answer': 'latest answer before interruption' }));
+        expect(createAttempt).toHaveBeenCalledTimes(1);
+    });
+
     it('aborts before local staging or sending when the account changes during attachment preparation', async () => {
         recover.mockResolvedValue(undefined);
         await player.start();

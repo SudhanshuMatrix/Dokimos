@@ -13,8 +13,9 @@ preview stays visible while monitoring is active.
 The plugin reports sustained face absence, multiple faces, basic head deviation,
 and likely camera obstruction. It also reports Android activity pause/resume,
 split-screen entry, camera permission failures, analysis failures, and explicit
-camera handoff for answer photographs. These are review signals. The plugin has
-no grading, disqualification, identity-matching, or punitive decision function.
+camera handoff for answer photographs. These are review signals. The plugin does
+not grade, disqualify or identify a student. The protected examination runtime
+also enforces the temporary lock and creator recovery process described below.
 
 The standard Moodle policy and the native API's fallback values are different.
 The mobile examination runtime supplies the current server policy explicitly:
@@ -100,14 +101,67 @@ which other application was opened or distinguish every interruption cause.
 Permission rejection, camera error and storage error must pause entry or expose a
 clear recovery route in the app. The examination runtime disables editing during
 protection loss and keeps the deadline running. Fresh inference can restore a
-camera interruption; storage errors require an explicit retry. AI face flags alone
-do not disable answering. Do not convert device failures into an automatic failing
-grade.
+camera interruption; storage errors require an explicit retry. Three qualifying
+face events in an unlock cycle trigger a temporary answering lock. Neither a
+lock nor a device failure automatically changes the examination grade.
 
 An application cannot transmit a final submission while it is offline, terminated,
 or powered off. Moodle remains responsible for the effective deadline and overdue
 attempt processing through cron. Reopening a protected attempt requires online
 session validation; recovered local drafts are not proof of timely server receipt.
+
+## Protected-attempt locks and creator recovery
+
+A protected attempt locks after **300 seconds away from foreground monitoring**,
+or when the server has not received foreground monitoring contact for 300 seconds.
+This includes a prolonged closed or disconnected app: reopening it does not erase
+the missing-contact interval. Three new qualifying face events in the current
+unlock cycle also lock the attempt. These are sustained detector events, not three
+individual video frames. Events received while backgrounded do not count as face
+anomalies. The face-event count resets after a successful unlock.
+
+The policy's `warningsbeforeflag` setting controls only the advisory review
+highlight for examiners. Its editable 1–100 range does not change the fixed
+three-event or 300-second attempt-lock limits shown in the policy form.
+
+A lock preserves saved answers and local recovery drafts. It does **not** pause
+Moodle's original time limit, extend the examination window, or reverse a final
+submission. Moodle can still end or auto-submit an overdue attempt. The lock does
+not itself change grades, disqualify the participant, or establish misconduct.
+An examiner must consider accessibility, device faults and connectivity before
+deciding what happened.
+
+The examiner review page lists lock reasons and face-event counts. Only the
+examination's recorded creator teacher, while still authorized to manage that
+quiz and access the participant, can generate a recovery code. Other reviewers
+can assess events but cannot unlock the participant. New quizzes record their
+creator automatically. Older quizzes without a creator record need a **site
+administrator's explicit assignment** to the verified, active teacher; teachers
+cannot claim legacy examinations themselves.
+
+On **Manage unlock**, the creator generates a code for the displayed student and
+Moodle attempt. The code is displayed once in that POST response, expires after
+ten minutes, and can be consumed only once. A replacement invalidates the previous
+unused code. The creator can enter it on the same teacher page to unlock that
+attempt directly, or share it privately with that student for entry in the app.
+Codes cannot unlock another student or attempt and cannot reopen a finished or
+expired Moodle attempt. Do not put them in URLs, review notes, screenshots or logs.
+
+## Browser camera monitoring
+
+The browser bridge uses local camera inference and encrypted IndexedDB storage
+when those capabilities are available. It needs a secure browser context
+(`https://` or localhost), camera permission and successful preflight. Camera
+processing remains local; browser storage keys have browser-profile protections,
+not Android Keystore protections. Closing or clearing that profile can remove
+unsynchronized work.
+
+Browsers cannot enforce Android `FLAG_SECURE` or prevent operating-system
+screenshots. The policy checkbox **Require screenshot-blocking secure window
+(Android only)** must be off for a browser examination; leaving it on blocks
+browser entry. Disabling this requirement does not disable camera checks or the
+lock thresholds. Browser camera, focus and lifecycle behavior still need testing
+in the institution's supported browsers before a real examination.
 
 ## Review, retention and accessibility
 

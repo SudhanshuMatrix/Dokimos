@@ -9,7 +9,7 @@ WAIT_TIMEOUT ?= 180
 SOURCE_REVISION ?= $(shell git rev-parse HEAD 2>/dev/null || printf unknown)
 STACK = $(COMPOSE) --env-file "$(ENV_FILE)" --profile browser
 
-.PHONY: help init check build setup up run stop down restart logs status health urls credentials test
+.PHONY: help init check build setup upgrade up run stop down restart logs status health urls credentials test
 
 help:
 	@printf '%s\n' \
@@ -17,6 +17,7 @@ help:
 	  'make init         Create private .env settings once; preserve an existing file' \
 	  'make build        Build the Moodle and browser images' \
 	  'make setup        Install Moodle once; preserve an existing installation' \
+	  'make upgrade      Migrate an existing database after building updated images' \
 	  'make up           Start the installed stack without rebuilding' \
 	  'make stop         Stop containers and keep all data' \
 	  'make down         Remove containers and keep database/upload volumes' \
@@ -49,6 +50,12 @@ build: check
 setup: check
 	$(STACK) up -d --wait --wait-timeout "$(WAIT_TIMEOUT)" db
 	$(STACK) run --rm setup
+
+# Back up before applying schema updates. Stop writers; preserve all persistent data.
+upgrade: check
+	$(STACK) stop cron web moodle app
+	$(STACK) up -d --wait --wait-timeout "$(WAIT_TIMEOUT)" db
+	$(STACK) run --rm setup upgrade
 
 # Cron deliberately has no health check. Start it after Moodle becomes healthy.
 up: check
@@ -95,4 +102,4 @@ credentials:
 	@printf '%s\n' 'If the bootstrap password was removed, use the existing administrator password.'
 
 test:
-	node --test scripts/dokimos/docker-env.test.mjs scripts/dokimos/docker-run.test.mjs backend/docker/setup.test.mjs
+	node --test scripts/dokimos/docker-env.test.mjs scripts/dokimos/docker-run.test.mjs backend/docker/setup.test.mjs scripts/dokimos/browser-proctoring.test.mjs scripts/dokimos/browser-storage.test.mjs
