@@ -11,6 +11,21 @@ x-moodle-environment: &moodle-environment
   DOKIMOS_SSL_PROXY: ${DOKIMOS_SSL_PROXY:-0}
 
 services:
+  app:
+    image: dokimos-app:local
+    profiles: [browser]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BUILD_REVISION: ${DOKIMOS_SOURCE_REVISION:-unknown}
+    restart: unless-stopped
+    ports:
+      - "${DOKIMOS_APP_BIND_ADDRESS:-127.0.0.1}:${DOKIMOS_APP_PORT:-8100}:8080"
+    depends_on:
+      web:
+        condition: service_healthy
+
   db:
     image: postgres:17-bookworm
     restart: unless-stopped
@@ -48,8 +63,17 @@ services:
       - "${DOKIMOS_BIND_ADDRESS:-127.0.0.1}:${DOKIMOS_PORT:-8080}:8080"
     volumes:
       - ./backend/docker/nginx.conf:/etc/nginx/nginx.conf:ro
+    environment:
+      DOKIMOS_WWWROOT: ${DOKIMOS_WWWROOT:?Set the public Moodle URL in .env}
+    healthcheck:
+      test: [CMD-SHELL, 'authority=$${DOKIMOS_WWWROOT#*://}; authority=$${authority%%/*}; wget -q -O /dev/null --header="Host: $$authority" http://127.0.0.1:8080/local/dokimos/health.php']
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
     depends_on:
-      - moodle
+      moodle:
+        condition: service_healthy
 
   cron:
     image: dokimos-moodle:local

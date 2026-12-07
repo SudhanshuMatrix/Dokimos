@@ -1,5 +1,12 @@
 # Changelog
 
+## Docker browser setup — 2026-12-07
+
+- Added `make run` for the browser development app, Moodle, PostgreSQL and cron, with private generated local credentials and persistent volumes.
+- Repaired the browser Docker build, browser storage-provider configuration, archive build metadata and static asset health checks.
+- Made repeated setup preserve existing credentials and site settings, and added setup, HTTP and hosted browser checks.
+- Documented local startup, standalone image usage, ports, recovery and public HTTPS proxy settings.
+
 ## Logo update — 2026-12-06
 
 - Adopted the supplied black-and-white hexagon checkmark for Android legacy and adaptive launchers, splash, notification icons, login, dashboard, header and favicon.

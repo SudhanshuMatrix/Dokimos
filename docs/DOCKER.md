@@ -1,0 +1,122 @@
+# Run Dokimos with Docker
+
+This setup starts the browser development app and the real Moodle backend together. It includes the two Dokimos Moodle plugins, PostgreSQL, an internal web proxy and Moodle cron. Native camera proctoring, secure examination mode and Android Keystore features require the Android app; they are unavailable in the browser preview.
+
+## Requirements
+
+- Docker Desktop, or Docker Engine with the Compose plugin, running on the host.
+- GNU Make and OpenSSL.
+- Internet access for the first image build. Docker downloads Node/PHP base images, locked app dependencies and pinned Moodle sources.
+- Enough Docker memory for Angular's initial build; allow about 6 GB for the Docker VM. The Moodle and app images build sequentially to reduce peak memory use.
+
+Node, PHP, Java and the Android SDK are not required on the host to run this stack. The optional regression tests use a local Node installation.
+
+## First run
+
+From the cloned repository root:
+
+```sh
+make run
+make credentials
+```
+
+`make run` performs these steps in order, including when invoked with `make -j`:
+
+1. Creates `.env` if it does not exist, with independent random database and administrator passwords and private file permissions.
+2. Builds the Moodle image from `backend/docker/Dockerfile` and the browser image from the root `Dockerfile`.
+3. Starts PostgreSQL and waits for it to become healthy.
+4. Installs Moodle and configures the Dokimos plugins/mobile REST service on a fresh database. An existing database is left unchanged.
+5. Starts Moodle, its web proxy and the browser app, waits for their health checks, then starts cron.
+6. Checks the running services and displays their addresses.
+
+The first build and installation take longer than later starts. Open:
+
+| Address | Purpose |
+| --- | --- |
+| `http://localhost:8100` | Browser app |
+| `http://localhost:8080` | Moodle site and administration |
+| `http://localhost:8080/local/dokimos/index.php` | Examiner/administrator workspace |
+
+In the browser app, enter `http://localhost:8080` as the institution URL. Use the initial administrator login shown by `make credentials`. Create courses, quizzes and student accounts in Moodle before testing student flows. The browser must be on the Docker host for these localhost addresses to work.
+
+The generated administrator email, `admin@example.invalid`, is a placeholder for local development. Set a real address through Moodle before public hosting. After recording the initial password, remove `DOKIMOS_ADMIN_PASSWORD` from `.env`; existing installations no longer require bootstrap credentials on startup. Changing that environment value does not change an already-created user's password—use Moodle's account controls.
+
+If `.env` already exists, initialization preserves it byte for byte. A manually copied `.env.example` still needs its passwords and email filled in; the helper does not overwrite your settings.
+
+## Daily commands
+
+| Command | Effect |
+| --- | --- |
+| `make up` | Start an installed stack without building or reinstalling |
+| `make stop` | Stop containers, keeping their data |
+| `make down` | Remove containers/networks, retaining database and Moodle file volumes |
+| `make run` | Rebuild as needed and perform the complete repeatable startup |
+| `make logs` | Follow the last 100 log lines; Ctrl-C exits the log view |
+| `make status` | Show service state |
+| `make health` | Check the Moodle CLI, HTTP backend route and browser app |
+| `make urls` | Display running addresses |
+| `make credentials` | Display bootstrap username/password values stored in `.env` |
+| `make test` | Run setup/orchestration regression tests without a Docker daemon |
+
+No Makefile target deletes persistent volumes. Do not add `-v` or `--volumes` to `docker compose down` when you need to keep accounts, exams and answers. Back up both the database and Moodle file area using [the backup guide](../backend/DEPLOYMENT.md#backup), and preserve `.env` separately in private storage.
+
+To deliberately re-enable the mobile REST service after changing its settings, run `docker compose run --rm setup configure`. This also restores the default Dokimos site name. Ordinary `make run` and `make setup` do not perform that reset on existing sites.
+
+## Configuration
+
+Run `make init`, then edit `.env` before the first `make run` if you want to choose the administrator email/password or change ports:
+
+```dotenv
+DOKIMOS_APP_PORT=8100
+DOKIMOS_APP_BIND_ADDRESS=127.0.0.1
+DOKIMOS_PORT=8080
+DOKIMOS_BIND_ADDRESS=127.0.0.1
+DOKIMOS_WWWROOT=http://localhost:8080
+```
+
+If the Moodle port changes, update `DOKIMOS_WWWROOT` to match. Keep the same public Moodle URL after installation; follow Moodle's URL-migration procedure if moving an existing site. Localhost HTTP is allowed for development. Public institutions require trusted HTTPS, and both the browser app and Moodle must be served over HTTPS to avoid mixed-content requests.
+
+Both web ports bind to loopback by default; PostgreSQL has no published host port. For a host Caddy proxy that preserves the public Host header and terminates HTTPS, use `DOKIMOS_ALLOW_HTTP=0`, `DOKIMOS_SSL_PROXY=1` and `DOKIMOS_REVERSE_PROXY=0`. Moodle's `reverseproxy` flag is for a proxy that sends a different internal Host. Configure trusted proxy IP handling and review rate limits before allowing a class to log in. See [production deployment](../backend/DEPLOYMENT.md#production-https-and-proxy-configuration).
+
+Other Makefile options:
+
+```sh
+make ENV_FILE=/private/path/dokimos.env run
+make COMPOSE=docker-compose run
+make DOCKER="sudo docker" run
+make WAIT_TIMEOUT=300 up
+```
+
+`COMPOSE=docker-compose` supports the standalone Compose executable. `DOCKER="sudo docker"` is for Linux hosts whose Docker engine requires elevated access. With an alternative `ENV_FILE`, repeat that option on later commands. Compose exports from your shell override values in the environment file.
+
+The browser service uses the `browser` Compose profile. Existing backend-only Compose commands continue to work without it. Equivalent first-run commands after filling in `.env` are:
+
+```sh
+docker compose --profile browser build moodle
+docker compose --profile browser build app
+docker compose up -d --wait db
+docker compose run --rm setup
+docker compose --profile browser up -d --wait moodle web app
+docker compose up -d cron
+```
+
+## Browser image alone
+
+If a Moodle server already exists, the root Dockerfile can run the browser preview separately:
+
+```sh
+docker build -t dokimos-app .
+docker run --rm -p 127.0.0.1:8100:8080 dokimos-app
+```
+
+Enter the existing institution's reachable HTTPS Moodle URL in the app. A remote backend also needs to permit the browser's web-service requests. This image serves only the browser app; the full-stack Makefile supplies Moodle and the database.
+
+## Troubleshooting
+
+- **Docker is not running:** start Docker Desktop or your Docker engine and retry. On Colima hosts, start Colima first. The Makefile does not start or install a Docker VM automatically.
+- **Docker Compose is unavailable:** install the Compose plugin or use `COMPOSE=docker-compose` if the standalone command is installed.
+- **First build is killed or runs out of memory:** increase Docker VM memory, then retry `make run`. Completed image layers are reused.
+- **An existing installation is unhealthy:** inspect `make logs`. Startup preserves installed settings and does not silently repair or replace an existing database.
+- **Installation finished but its initial configuration was interrupted:** inspect the logs, then run `docker compose run --rm setup configure` to explicitly enable the mobile service. Use Moodle's upgrade commands for schema/plugin upgrades; setup does not overwrite or reinstall existing tables.
+- **A port is already in use:** change the port in `.env`, update the Moodle URL if necessary, and restart with `make up`.
+- **Browser says no native protections:** use the Android app for protected examinations. This is an intentional capability check.

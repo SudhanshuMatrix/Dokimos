@@ -2,7 +2,7 @@
 
 ## Local installation
 
-The Compose stack builds the inspected Moodle 4.5 LTS commit with the two Dokimos plugins and runs PostgreSQL 17, PHP 8.3/Apache, Nginx and Moodle cron. The core examination/proctoring path requires no paid API. Judge0 is not included.
+The Compose stack builds the inspected Moodle 4.5 LTS commit with the two Dokimos plugins and runs PostgreSQL 17, PHP 8.3/Apache, Nginx and Moodle cron. The core examination/proctoring path requires no paid API. Judge0 is not included. To also run the browser app, use `make run` from the repository root; see [the Docker run guide](../docs/DOCKER.md).
 
 Requirements: Docker Engine with the Compose plugin, enough disk for Moodle data and backups, and a host capable of running the database and PHP service. Runtime data uses named persistent volumes. Never run `docker compose down -v` against a deployment whose data you need to keep.
 
@@ -36,7 +36,7 @@ For the provided local-development configuration, open `http://localhost:8080`. 
 
 ## Production HTTPS and proxy configuration
 
-Set `DOKIMOS_WWWROOT` to the institution's HTTPS URL and `DOKIMOS_ALLOW_HTTP=0`. Terminate TLS at a maintained reverse proxy/load balancer in front of the Compose web service. When TLS is terminated upstream, set `DOKIMOS_REVERSE_PROXY=1` and `DOKIMOS_SSL_PROXY=1` and pass the original Host header. Do not expose the internal Apache or database services directly.
+Set `DOKIMOS_WWWROOT` to the institution's HTTPS URL and `DOKIMOS_ALLOW_HTTP=0`. Terminate TLS at a maintained reverse proxy/load balancer in front of the Compose web service. For host Caddy or another proxy preserving the public Host, set `DOKIMOS_REVERSE_PROXY=0` and `DOKIMOS_SSL_PROXY=1`. Moodle's `reverseproxy=1` mode expects a different internal Host and rejects the matching public Host. Do not expose the internal Apache or database services directly.
 
 The supplied Nginx rate limits use the immediate client IP. For a trusted external reverse proxy, configure Nginx's real-IP module with **only the actual trusted proxy addresses** and the correct forwarded header before applying limits. Do not trust arbitrary client-provided `X-Forwarded-For`. Tune limits for shared campus/NAT networks and expected quiz autosave traffic. The plugin also imposes authenticated, per-user/session limits independent of IP.
 

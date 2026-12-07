@@ -1,11 +1,11 @@
-name: Moodle backend tests
+name: Dokimos Docker and backend tests
 
 on:
   pull_request:
-    paths: ['backend/**', 'docker-compose.yml', '.dockerignore', '.env.example', '.github/workflows/backend-test.yml']
+    paths: ['backend/**', 'Dockerfile', 'Makefile', 'docker-compose.yml', 'nginx.conf', '.dockerignore', '.env.example', 'src/**', 'gulp/**', 'scripts/**', 'package*.json', 'patches/**', 'cordova-plugin*/**', 'angular.json', 'ionic.config.json', 'moodle.config.json', 'tsconfig*.json', '.github/workflows/backend-test.yml']
   push:
     branches: [main, master]
-    paths: ['backend/**', 'docker-compose.yml', '.dockerignore', '.env.example', '.github/workflows/backend-test.yml']
+    paths: ['backend/**', 'Dockerfile', 'Makefile', 'docker-compose.yml', 'nginx.conf', '.dockerignore', '.env.example', 'src/**', 'gulp/**', 'scripts/**', 'package*.json', 'patches/**', 'cordova-plugin*/**', 'angular.json', 'ionic.config.json', 'moodle.config.json', 'tsconfig*.json', '.github/workflows/backend-test.yml']
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 jobs:
   deployment:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
       DOKIMOS_WWWROOT: http://localhost:8080
@@ -26,20 +26,58 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build the Moodle deployment image
-        run: docker compose build moodle
-      - name: Install into an ephemeral PostgreSQL database
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+      - name: Check setup helpers and build both Docker images
         run: |
-          docker compose up -d db
-          docker compose run --rm setup
-      - name: Verify the running deployment health endpoint
+          make test
+          make init
+          make build
+      - name: Verify an empty database is not mistaken for an installed site
         run: |
-          docker compose up -d --wait --wait-timeout 180 moodle web
-          docker compose up -d cron
-          curl --fail --show-error http://localhost:8080/local/dokimos/health.php
+          docker compose up -d --wait --wait-timeout 180 db
+          set +e
+          docker compose run --rm --no-deps setup php /opt/dokimos/install.php --check
+          status=$?
+          set -e
+          test "$status" -eq 1
+      - name: Start the browser app and Moodle using the public Makefile
+        run: |
+          make run
+          node scripts/dokimos/verify-docker-web.mjs
+      - name: Verify installed-site setup is repeatable without bootstrap credentials
+        run: |
+          docker compose run --rm --no-deps setup php /opt/dokimos/install.php --check
+          docker compose exec -T --user www-data moodle php -r 'define("CLI_SCRIPT", true); require("config.php"); set_config("fullname", "CI preserved name"); set_config("shortname", "CI preserved short name");'
+          docker compose run --rm -e DOKIMOS_ADMIN_PASSWORD= -e DOKIMOS_ADMIN_EMAIL= setup
+          docker compose exec -T --user www-data moodle php -r 'define("CLI_SCRIPT", true); require("config.php"); if (get_config("core", "fullname") !== "CI preserved name" || get_config("core", "shortname") !== "CI preserved short name") { exit(1); }'
+          set +e
+          docker compose run --rm --no-deps -e POSTGRES_PASSWORD=deliberately-wrong setup php /opt/dokimos/install.php --check
+          status=$?
+          set -e
+          test "$status" -eq 2
+          make health
+      - name: Verify the browser application renders its institution login
+        run: |
+          mkdir -p dist/docker-run
+          timeout 90s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage --virtual-time-budget=30000 --dump-dom http://localhost:8100/login/site > dist/docker-run/browser.html 2> dist/docker-run/browser.log
+          node --input-type=module -e 'import { readFileSync } from "node:fs"; import assert from "node:assert/strict"; const html = readFileSync("dist/docker-run/browser.html", "utf8"); assert.match(html, /<page-core-login-site[\s>]/); assert.match(html, /<ion-input[^>]*name="url"/);'
+      - name: Collect deployment diagnostics
+        if: always()
+        run: |
+          mkdir -p dist/docker-run
+          docker compose --profile browser logs --no-color > dist/docker-run/containers.log 2>&1 || true
+          docker compose --profile browser ps > dist/docker-run/status.txt 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Dokimos-Docker-checks
+          path: dist/docker-run
+          retention-days: 7
       - name: Remove this job's ephemeral deployment
         if: always()
-        run: docker compose down --volumes --remove-orphans
+        run: docker compose --profile browser down --volumes --remove-orphans
 
   moodle:
     runs-on: ubuntu-24.04

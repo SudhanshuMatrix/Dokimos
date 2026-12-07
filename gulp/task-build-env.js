@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 const { existsSync, readFileSync, writeFile } = require('fs');
 const { parse: parseJsonc } = require('jsonc-parser');
 const { resolve } = require('path');
@@ -38,6 +38,24 @@ function getConfig(environment) {
     return config;
 }
 
+function getSourceRevision() {
+    const revision = process.env.DOKIMOS_SOURCE_REVISION?.trim();
+
+    if (revision) {
+        return revision;
+    }
+
+    try {
+        return execFileSync('git', ['log', '-1', '--pretty=format:%H'], {
+            cwd: resolve(__dirname, '..'),
+            stdio: ['ignore', 'pipe', 'ignore'],
+        }).toString().trim() || 'unknown';
+    } catch {
+        // Source archives and Docker contexts do not need to include Git history.
+        return 'unknown';
+    }
+}
+
 function getBuild(environment) {
     const { version } = JSON.parse(readFileSync(resolve(__dirname, '../package.json')));
 
@@ -46,7 +64,7 @@ function getBuild(environment) {
         isProduction: environment === 'production',
         isTesting: environment === 'testing',
         isDevelopment: environment === 'development',
-        lastCommitHash: execSync('git log -1 --pretty=format:"%H"').toString(),
+        lastCommitHash: getSourceRevision(),
         compilationTime: Date.now(),
     };
 }

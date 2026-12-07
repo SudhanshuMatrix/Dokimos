@@ -4,6 +4,8 @@ Dokimos uses the real Moodle examination engine. The repository supplies a pinne
 
 ## Start a local deployment
 
+For the browser app and backend together, use `make run` and `make credentials` from the repository root. The app opens at `http://localhost:8100`; Moodle is at `http://localhost:8080`. The Makefile generates private local credentials once and preserves an installed site. See [the complete Docker run guide](DOCKER.md). The commands below start the backend alone.
+
 Install Docker Engine and the Docker Compose plugin, then work from the repository root:
 
 ```bash
@@ -40,7 +42,7 @@ Set `DOKIMOS_WWWROOT` to the institution's exact HTTPS URL and `DOKIMOS_ALLOW_HT
 
 The deployment has persistent PostgreSQL and Moodle file volumes, structured path-only access logs, a health endpoint, login/REST rate limits and Moodle cron. Configure trusted proxy addresses before relying on IP-based limits. Do not log credentials, REST tokens or request bodies. Monitor cron and storage as well as HTTP health: delayed cron can delay Moodle's finalization of expired attempts.
 
-The engineering checks exercised the actual plugins and PostgreSQL, but the Docker image/Compose stack has not been started in this workspace because a Docker daemon is unavailable. Run an installation and restoration rehearsal, institution-specific authorization review, capacity test and actual Android-device test before any high-stakes assessment.
+Hosted CI has exercised the backend image, PostgreSQL installation, cron and health endpoint. The full browser/Makefile path has its own deployment checks; consult the current CI result before relying on it. Run a restoration rehearsal, institution-specific authorization review, capacity test and actual Android-device test before any high-stakes assessment.
 
 ## Health and backups
 

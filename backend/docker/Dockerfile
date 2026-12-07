@@ -20,7 +20,7 @@ COPY backend/moodle/mod/quiz/accessrule/dokimos /var/www/html/mod/quiz/accessrul
 COPY backend/docker/config.php /var/www/html/config.php
 COPY backend/docker/php.ini /usr/local/etc/php/conf.d/dokimos.ini
 COPY backend/docker/apache.conf /etc/apache2/sites-available/000-default.conf
-COPY backend/docker/entrypoint.sh backend/docker/install.php backend/docker/configure.php backend/docker/health.php /opt/dokimos/
+COPY backend/docker/entrypoint.sh backend/docker/setup.sh backend/docker/install.php backend/docker/configure.php backend/docker/health.php /opt/dokimos/
 RUN chmod 0755 /opt/dokimos/entrypoint.sh && mkdir -p /var/www/moodledata \
     && chown www-data:www-data /var/www/moodledata
 VOLUME /var/www/moodledata

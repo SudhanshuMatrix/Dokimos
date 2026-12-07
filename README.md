@@ -43,6 +43,26 @@ Historical capture using the previous Dokimos logo, connected to Moodle with syn
 
 The Android API target is deliberately 36, matching the installed Cordova 15 toolchain; the upstream development branch's API 37 override was removed. API names, question format and authentication stay compatible with Moodle. Product code is in an additive addon and local Cordova/Moodle plugins; upstream LMS routes remain available for compatible content, but primary navigation focuses on examinations.
 
+## Run the browser app and Moodle with Docker
+
+Install Docker Desktop (or Docker Engine with Compose), GNU Make and OpenSSL. No host Node, PHP or Android SDK is required for this route. From this repository's root:
+
+```bash
+make run
+make credentials
+```
+
+The first command creates private local settings with random passwords, builds both images, installs Moodle once, and starts the browser app, Moodle, PostgreSQL and cron. Existing settings and installed site configuration are preserved on subsequent runs.
+
+- Browser app: <http://localhost:8100>
+- Moodle administration/server: <http://localhost:8080>
+- Enter `http://localhost:8080` as the institution URL in the browser app.
+- `make credentials` displays the initial administrator login. The generated email is a local placeholder; set a real administrator email before public hosting.
+
+Use `make stop` or `make down` to stop the stack while retaining the database and uploaded files, and `make up` to start it again. `make help` lists the other commands. For the standalone Compose executable, use `make COMPOSE=docker-compose run`.
+
+The browser image is a development preview with browser storage providers. Camera proctoring and Android examination protections require the Android app. See [Docker setup, configuration and troubleshooting](docs/DOCKER.md).
+
 ## Build the Android app
 
 Install Node 24, JDK 17, Android SDK platform 36/build tools 36.0.0 and Gradle 8.14.2. Set `ANDROID_HOME` and `JAVA_HOME` to those installations.
