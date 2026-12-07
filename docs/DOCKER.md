@@ -87,7 +87,7 @@ make DOCKER="sudo docker" run
 make WAIT_TIMEOUT=300 up
 ```
 
-`COMPOSE=docker-compose` supports the standalone Compose executable. `DOCKER="sudo docker"` is for Linux hosts whose Docker engine requires elevated access. With an alternative `ENV_FILE`, repeat that option on later commands. Compose exports from your shell override values in the environment file.
+`COMPOSE=docker-compose` supports the standalone Compose executable. `DOCKER="sudo docker"` is for Linux hosts whose Docker engine requires elevated access. With an alternative `ENV_FILE`, repeat that option on later commands. Inside the checkout, settings filenames must be `.env`, `.env.*` or end in `.env`, so the Docker build excludes them; `.env.example` is reserved as the public template. Arbitrary settings filenames are supported outside the checkout. Exports from your shell override values in the environment file.
 
 The browser service uses the `browser` Compose profile. Existing backend-only Compose commands continue to work without it. Equivalent first-run commands after filling in `.env` are:
 

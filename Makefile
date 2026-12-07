@@ -37,6 +37,7 @@ init:
 
 check:
 	@test -f "$(ENV_FILE)" || { printf '%s\n' 'Missing settings. Run make init first.' >&2; exit 1; }
+	@sh scripts/dokimos/docker-env.sh "$(ENV_FILE)"
 	@$(COMPOSE) version >/dev/null 2>&1 || { printf '%s\n' 'Docker Compose is unavailable. Install Docker Desktop or the Compose plugin; alternatively use COMPOSE=docker-compose.' >&2; exit 1; }
 	@$(DOCKER) info >/dev/null 2>&1 || { printf '%s\n' 'Docker is not running. Start Docker Desktop or your Docker engine, then retry.' >&2; exit 1; }
 

@@ -26,11 +26,12 @@ if (args.includes('printenv')) console.log('http://localhost:8080');
 `, { mode: 0o755 });
     return {
         directory,
-        run(goal, { fail = '', init = true, parallel = false } = {}) {
+        run(goal, { fail = '', init = true, parallel = false, envFile } = {}) {
             if (init) writeFileSync(join(directory, '.env'), 'POSTGRES_PASSWORD=unit-test-db\nDOKIMOS_ADMIN_PASSWORD=unit-test-admin\n');
             return spawnSync('make', [
                 '--no-print-directory', ...(parallel ? ['-j8'] : []),
                 `DOCKER=${docker}`, `COMPOSE=${docker} compose`, 'SOURCE_REVISION=unit-source', goal,
+                ...(envFile ? [`ENV_FILE=${envFile}`] : []),
             ], {
                 cwd: directory,
                 env: { ...process.env, DOCKER_TEST_LOG: log, DOCKER_FAIL: fail },
@@ -138,4 +139,16 @@ test('missing settings and stopped Docker produce actionable errors', () => {
         assert.match(stoppedResult.stderr, /Docker is not running/);
         assert.deepEqual(stopped.actions(), []);
     } finally { missing.clean(); stopped.clean(); }
+});
+
+test('make build rejects an unsafe settings filename before sending a Docker context', () => {
+    const f = fixture();
+    try {
+        writeFileSync(join(f.directory, 'private-settings.txt'), 'POSTGRES_PASSWORD=do-not-copy-this\n');
+        const result = f.run('build', { envFile: 'private-settings.txt' });
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, /Docker excludes local credentials/);
+        assert.doesNotMatch(result.stdout + result.stderr, /do-not-copy-this/);
+        assert.deepEqual(f.calls(), []);
+    } finally { f.clean(); }
 });

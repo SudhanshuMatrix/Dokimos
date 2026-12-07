@@ -15,6 +15,41 @@ case "$env_file" in
     *) env_file=./$env_file ;;
 esac
 
+# Resolve the parent physically before classifying the destination. This handles
+# .. components and directory symlinks without opening the settings file itself.
+repository_directory=$(pwd -P)
+env_name=${env_file##*/}
+env_directory=${env_file%/*}
+if [ -z "$env_directory" ]; then
+    env_directory=/
+fi
+if [ -z "$env_name" ] || [ ! -d "$env_directory" ]; then
+    printf 'Environment file directory does not exist or filename is empty: %s\n' "$env_directory" >&2
+    exit 1
+fi
+if env_directory=$(CDPATH= cd -P "$env_directory" 2>/dev/null && pwd -P); then
+    :
+else
+    printf '%s\n' 'Cannot resolve the environment file directory.' >&2
+    exit 1
+fi
+case "$env_directory/" in
+    "$repository_directory/"*)
+        case "$env_name" in
+            .env.example)
+                printf '%s\n' '.env.example is a public template and cannot contain local credentials.' >&2
+                exit 1
+                ;;
+            .env|.env.*|*.env) ;;
+            *)
+                printf '%s\n' 'Inside this checkout, ENV_FILE must be named .env, .env.* or *.env so Docker excludes local credentials.' >&2
+                exit 1
+                ;;
+        esac
+        ;;
+esac
+env_file=$env_directory/$env_name
+
 # Treat symlinks, including dangling ones, as existing user-owned settings.
 # In particular, never source/evaluate dotenv contents or regenerate credentials.
 if [ -e "$env_file" ] || [ -L "$env_file" ]; then
@@ -23,12 +58,6 @@ fi
 
 if ! command -v openssl >/dev/null 2>&1; then
     printf '%s\n' 'OpenSSL is required to create local Docker credentials. Install openssl and retry.' >&2
-    exit 1
-fi
-
-env_directory=$(dirname "$env_file")
-if [ ! -d "$env_directory" ]; then
-    printf 'Environment file directory does not exist: %s\n' "$env_directory" >&2
     exit 1
 fi
 
@@ -92,7 +121,13 @@ fi
 # The fixed prefix supplies Moodle's upper/lower/digit/special-character policy;
 # the independently generated 192-bit token supplies the administrator entropy.
 admin_password=Dk9!$admin_token
-if awk -v database_password="$database_password" -v admin_password="$admin_password" '
+# Environment variables keep generated credentials out of the process arguments
+# exposed by ordinary process listings. Never put them in awk -v arguments.
+if DOKIMOS_ENV_DB_PASSWORD=$database_password DOKIMOS_ENV_ADMIN_PASSWORD=$admin_password awk '
+    BEGIN {
+        database_password = ENVIRON["DOKIMOS_ENV_DB_PASSWORD"]
+        admin_password = ENVIRON["DOKIMOS_ENV_ADMIN_PASSWORD"]
+    }
     /^POSTGRES_PASSWORD=/ { print "POSTGRES_PASSWORD=" database_password; database++; next }
     /^DOKIMOS_ADMIN_PASSWORD=/ { print "DOKIMOS_ADMIN_PASSWORD=" admin_password; admin++; next }
     /^DOKIMOS_ADMIN_EMAIL=/ { print "DOKIMOS_ADMIN_EMAIL=admin@example.invalid"; email++; next }

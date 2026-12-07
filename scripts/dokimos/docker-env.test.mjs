@@ -123,6 +123,93 @@ test('supports custom relative and absolute paths containing spaces', t => {
     noTemporaryFiles(join(cwd, 'local settings'));
 });
 
+test('rejects unsupported in-checkout filenames before reading or changing existing files', t => {
+    const cwd = fixture(t);
+    for (const name of ['settings.txt', 'local-settings', 'credentials.json']) {
+        const file = join(cwd, name);
+        const missingResult = run(cwd, [name]);
+        assert.notEqual(missingResult.status, 0);
+        assert.match(missingResult.stderr, /ENV_FILE must be named/);
+        assert.equal(existsSync(file), false);
+        const original = Buffer.from('POSTGRES_PASSWORD=keep\nDOKIMOS_ADMIN_PASSWORD=keep\n');
+        writeFileSync(file, original, { mode: 0o640 });
+        const existingResult = run(cwd, [file], { PATH: '' });
+        assert.notEqual(existingResult.status, 0);
+        assert.match(existingResult.stderr, /ENV_FILE must be named/);
+        assert.deepEqual(readFileSync(file), original);
+        assert.equal(statSync(file).mode & 0o777, 0o640);
+    }
+    noTemporaryFiles(cwd);
+});
+
+test('rejects the public .env.example template as an in-checkout credentials destination', t => {
+    const cwd = fixture(t);
+    const before = readFileSync(join(cwd, '.env.example'));
+    const result = run(cwd, ['.env.example'], { PATH: '' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /public template/);
+    assert.deepEqual(readFileSync(join(cwd, '.env.example')), before);
+    mkdirSync(join(cwd, 'nested'));
+    const nested = join(cwd, 'nested/.env.example');
+    assert.notEqual(run(cwd, [nested]).status, 0);
+    assert.equal(existsSync(nested), false);
+    noTemporaryFiles(cwd);
+});
+
+test('permits arbitrary filenames outside the checkout and preserves existing external settings', t => {
+    const cwd = fixture(t);
+    const outside = fixture(t);
+    const file = join(outside, 'external settings.txt');
+    const result = run(cwd, [file]);
+    assert.equal(result.status, 0, result.stderr);
+    assertPasswords(values(outside, file));
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    const before = readFileSync(file);
+    assert.equal(run(cwd, [file], { PATH: '' }).status, 0);
+    assert.deepEqual(readFileSync(file), before);
+    assert.equal(existsSync(join(cwd, '.env')), false);
+    noTemporaryFiles(outside);
+});
+
+test('classifies destinations using physical parents across symlinks and .. components', t => {
+    const cwd = fixture(t);
+    const outside = fixture(t);
+    symlinkSync(outside, join(cwd, 'outside link'));
+    const external = 'outside link/arbitrary external name.txt';
+    assert.equal(run(cwd, [external]).status, 0);
+    assertPasswords(values(outside, 'arbitrary external name.txt'));
+    symlinkSync(cwd, join(outside, 'inside link'));
+    const internal = join(outside, 'inside link/unsafe.txt');
+    assert.notEqual(run(cwd, [internal]).status, 0);
+    assert.equal(existsSync(join(cwd, 'unsafe.txt')), false);
+    mkdirSync(join(cwd, 'nested'));
+    assert.notEqual(run(cwd, ['nested/../unsafe.txt']).status, 0);
+    assert.equal(existsSync(join(cwd, 'unsafe.txt')), false);
+    noTemporaryFiles(cwd);
+    noTemporaryFiles(outside);
+});
+
+test('passes generated credentials to awk through its environment without secret arguments', t => {
+    const cwd = fixture(t);
+    const bin = join(cwd, 'bin');
+    mkdirSync(bin);
+    const argvFile = join(cwd, 'awk-arguments');
+    const realAwk = spawnSync('/bin/sh', ['-c', 'command -v awk'], { encoding: 'utf8' }).stdout.trim();
+    assert.ok(realAwk.startsWith('/'));
+    const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
+    writeFileSync(join(bin, 'awk'), `#!/bin/sh\nset -eu\n[ -n "$DOKIMOS_ENV_DB_PASSWORD" ]\n[ -n "$DOKIMOS_ENV_ADMIN_PASSWORD" ]\nprintf '%s\\n' "$@" > "$DOKIMOS_TEST_ARGV"\nexec ${quote(realAwk)} "$@"\n`, { mode: 0o755 });
+    const result = run(cwd, [], { PATH: `${bin}:${process.env.PATH}`, DOKIMOS_TEST_ARGV: argvFile });
+    assert.equal(result.status, 0, result.stderr);
+    const settings = values(cwd);
+    assertPasswords(settings);
+    const argumentsSeen = readFileSync(argvFile, 'utf8');
+    assert.ok(!argumentsSeen.includes(settings.POSTGRES_PASSWORD));
+    assert.ok(!argumentsSeen.includes(settings.DOKIMOS_ADMIN_PASSWORD));
+    assert.doesNotMatch(argumentsSeen, /^-v$/m);
+    assert.equal(result.stdout, '');
+    noTemporaryFiles(cwd);
+});
+
 test('preserves existing regular and dangling symlinks without changing their targets', t => {
     const cwd = fixture(t);
     const target = join(cwd, 'user settings');
