@@ -42,7 +42,11 @@ describe('examination attention locks', () => {
             start, pauseCamera: pause, resumeCamera: jest.fn().mockResolvedValue(undefined),
             stop: jest.fn().mockResolvedValue(undefined), pendingEvents: async () => [],
             requestCameraPermission: async () => ({ granted: true }),
-            subscribe: callback => { receive = callback; return () => undefined; },
+            subscribe: callback => {
+                receive = callback;
+
+                return () => undefined;
+            },
         }));
         runtime = new DokimosExamRuntimeService();
         jest.spyOn(runtime, 'flush').mockResolvedValue(undefined);

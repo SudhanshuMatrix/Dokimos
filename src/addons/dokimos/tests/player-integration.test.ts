@@ -375,11 +375,11 @@ describe('protected quiz player startup and successful-load recovery', () => {
         if (action === 'unlock') {
             player.dokimosUnlockCode = 'one-use-code';
             await player.unlockDokimosAttempt();
-            expect(player.dokimosUnlockCode).toBe('');
         } else {
             await player.retryDokimosProtection();
         }
         await jest.advanceTimersByTimeAsync(250);
+        expect(player.dokimosUnlockCode).toBe('');
         expect(player.questions).toBe(renderedQuestions);
         expect(answer.value).toBe('latest answer before interruption');
         expect(stage).toHaveBeenCalledWith(0, expect.objectContaining({ 'q123:1_answer': 'latest answer before interruption' }));

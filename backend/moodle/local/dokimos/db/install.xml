@@ -67,7 +67,7 @@
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true"/>
         <FIELD NAME="lastseen" TYPE="int" LENGTH="10" NOTNULL="true"/>
         <FIELD NAME="locked" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"/>
-        <FIELD NAME="lockreason" TYPE="char" LENGTH="40" NOTNULL="true" DEFAULT=""/>
+        <FIELD NAME="lockreason" TYPE="char" LENGTH="40" NOTNULL="true"/>
         <FIELD NAME="lockedat" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="warningcount" TYPE="int" LENGTH="3" NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="warningepoch" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0"/>

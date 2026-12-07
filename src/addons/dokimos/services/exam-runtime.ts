@@ -326,16 +326,17 @@ export class DokimosExamRuntimeService {
         this.verifiedPresence = false;
         this.awaySince = foreground ? this.awaySince : this.awaySince ?? performance.now();
         if (!foreground && !this.status.value.locked && !session.policy.exempt) {
-            this.update({ protectionLost: true, message: 'Return within five minutes or this test will lock. The timer continues.' });
+            this.update({ protectionLost: true,
+                message: 'Return within five minutes or this test will lock. The timer continues.' });
         }
         this.nextServerCheck = 0;
         this.presenceTask = this.presenceTask.catch(() => undefined).then(async () => {
-            if (run !== this.lifecycle) { return; }
+            if (run !== this.lifecycle) { return undefined; }
             const started = performance.now();
             const latest = await site.write<DokimosSession>('local_dokimos_set_presence', {
                 attemptid: session.attemptid, foreground,
             });
-            if (run !== this.lifecycle) { return; }
+            if (run !== this.lifecycle) { return undefined; }
             this.applySnapshot(latest, started);
             if (revision === this.presenceRevision) {
                 this.verifiedPresence = true;
@@ -346,6 +347,8 @@ export class DokimosExamRuntimeService {
                     }
                 }
             }
+
+            return undefined;
         }).catch(() => {
             if (run === this.lifecycle && !this.status.value.locked) {
                 this.update({ protectionLost: true, message: 'Reconnect to verify this test before continuing.' });
@@ -372,7 +375,11 @@ export class DokimosExamRuntimeService {
 
             return;
         }
-        if (this.status.value.locked) { void this.flush(); return; }
+        if (this.status.value.locked) {
+            void this.flush();
+
+            return;
+        }
         if (this.foreground && this.session?.policy.requirecamera && !this.session.policy.exempt &&
                 ['face_absent', 'multiple_faces', 'head_deviation', 'camera_obstructed'].includes(event.type) &&
                 !this.warningIds.has(event.id)) {
@@ -408,7 +415,9 @@ export class DokimosExamRuntimeService {
         if (this.status.value.locked) { throw new Error('Only a one-use code from the test creator can unlock this attempt.'); }
         await this.setPresence(!document.hidden);
         if (!this.verifiedPresence) { throw new Error('Reconnect to the server before retrying protection.'); }
-        if (this.status.value.locked || !this.foreground) { throw new Error('Return to the test and ask your teacher to unlock it.'); }
+        if (this.status.value.locked || !this.foreground) {
+            throw new Error('Return to the test and ask your teacher to unlock it.');
+        }
         if (this.storageFault) {
             const key = dokimosStorageKey(this.siteId, 'storagecheck', this.session.id);
             await bridge.secureSet(key, 'verified');

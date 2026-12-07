@@ -8,7 +8,7 @@ function xmldb_local_dokimos_upgrade(int $oldversion): bool {
         $session = new xmldb_table('local_dokimos_session');
         $field = new xmldb_field('locked', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
         if (!$dbman->field_exists($session, $field)) { $dbman->add_field($session, $field); }
-        $field = new xmldb_field('lockreason', XMLDB_TYPE_CHAR, '40', null, XMLDB_NOTNULL, null, '');
+        $field = new xmldb_field('lockreason', XMLDB_TYPE_CHAR, '40', null, XMLDB_NOTNULL, null, null);
         if (!$dbman->field_exists($session, $field)) { $dbman->add_field($session, $field); }
         $field = new xmldb_field('lockedat', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
         if (!$dbman->field_exists($session, $field)) { $dbman->add_field($session, $field); }
