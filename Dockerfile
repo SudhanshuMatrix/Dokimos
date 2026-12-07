@@ -6,9 +6,20 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
 
-# Both file: Cordova plugins must exist before npm installs the locked dependencies.
-COPY . .
+# Install from metadata first so source edits can reuse the dependency layer.
+# Both local Cordova plugin packages must exist before npm resolves file: links.
+COPY package.json package-lock.json .npmrc ./
+COPY patches ./patches
+COPY cordova-plugin-dokimos/package.json ./cordova-plugin-dokimos/
+COPY cordova-plugin-moodleapp/package.json cordova-plugin-moodleapp/package-lock.json ./cordova-plugin-moodleapp/
 RUN npm ci --no-audit --no-fund
+
+COPY moodle.config.json ./
+COPY scripts/langindex.json ./scripts/
+COPY scripts/dokimos/fetch-language-packs.mjs ./scripts/dokimos/
+RUN npm run translations
+
+COPY . .
 
 ARG BUILD_REVISION=unknown
 ENV DOKIMOS_SOURCE_REVISION=${BUILD_REVISION} \
@@ -18,8 +29,7 @@ ENV DOKIMOS_SOURCE_REVISION=${BUILD_REVISION} \
 
 # The development configuration keeps the browser SQLite/file providers. Ionic's
 # build hook also copies the required WASM and media assets into the output.
-RUN npm run translations \
-    && npm run build
+RUN npm run build
 
 FROM nginx:1.28-alpine AS serve-stage
 

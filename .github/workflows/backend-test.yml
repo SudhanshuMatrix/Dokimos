@@ -60,9 +60,8 @@ jobs:
           make health
       - name: Verify the browser application renders its institution login
         run: |
-          mkdir -p dist/docker-run
-          timeout 90s google-chrome --headless=new --no-sandbox --disable-dev-shm-usage --virtual-time-budget=30000 --dump-dom http://localhost:8100/login/site > dist/docker-run/browser.html 2> dist/docker-run/browser.log
-          node --input-type=module -e 'import { readFileSync } from "node:fs"; import assert from "node:assert/strict"; const html = readFileSync("dist/docker-run/browser.html", "utf8"); assert.match(html, /<page-core-login-site[\s>]/); assert.match(html, /<ion-input[^>]*name="url"/);'
+          npm install --prefix /tmp/dokimos-browser-check --no-audit --no-fund --no-package-lock playwright@1.56.1
+          NODE_PATH=/tmp/dokimos-browser-check/node_modules node scripts/dokimos/verify-docker-browser.mjs
       - name: Collect deployment diagnostics
         if: always()
         run: |
