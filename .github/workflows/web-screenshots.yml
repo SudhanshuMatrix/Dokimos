@@ -27,8 +27,32 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.22.3'
+      - uses: actions/cache/restore@v4
+        id: images
+        with:
+          path: /tmp/dokimos-screenshot-images.tar.gz
+          key: dokimos-screenshot-stack-v1-${{ hashFiles('Dockerfile', '.dockerignore', 'nginx.conf', 'package*.json', '.npmrc', 'angular.json', 'moodle.config.json', 'tsconfig*.json', 'webpack.config.js', 'gulpfile.js', 'gulp/**', 'patches/**', 'src/**', 'cordova-plugin*/**', 'backend/**') }}
+      - name: Build the demonstration images
+        if: steps.images.outputs.cache-hit != 'true'
+        run: |
+          make init
+          make build
+          docker save dokimos-app:local dokimos-moodle:local | gzip -1 > /tmp/dokimos-screenshot-images.tar.gz
+      - uses: actions/cache/save@v4
+        if: steps.images.outputs.cache-hit != 'true'
+        with:
+          path: /tmp/dokimos-screenshot-images.tar.gz
+          key: ${{ steps.images.outputs.cache-primary-key }}
       - name: Start a disposable browser and Moodle demonstration site
-        run: make run
+        run: |
+          if [ '${{ steps.images.outputs.cache-hit }}' = 'true' ]; then
+            gunzip -c /tmp/dokimos-screenshot-images.tar.gz | docker load
+          fi
+          make init
+          make setup
+          make up
+          make health
+          node scripts/dokimos/verify-docker-web.mjs
       - name: Create sample examination content and accounts
         run: |
           docker compose cp scripts/dokimos/screenshot-seed.php moodle:/tmp/dokimos-screenshot-seed.php

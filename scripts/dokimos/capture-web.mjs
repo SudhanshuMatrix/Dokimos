@@ -48,9 +48,8 @@ function safeText(value, maximum = 8000) {
 
 function observe(page, section) {
     page.on('console', message => {
-        if (diagnostics.console.length < 300) {
-            diagnostics.console.push({ section, type: message.type(), message: safeText(message.text()) });
-        }
+        diagnostics.console.push({ section, type: message.type(), message: safeText(message.text()) });
+        if (diagnostics.console.length > 300) diagnostics.console.shift();
     });
     page.on('pageerror', error => diagnostics.pageErrors.push({ section, message: safeText(error.message) }));
     page.on('requestfailed', request => diagnostics.requestFailures.push({ section,
@@ -93,6 +92,15 @@ async function failureArtifacts(page, section, error) {
     console.error(`Screenshot section failed: ${section}: ${failure.message}`);
     if (!page || page.isClosed()) return;
     try {
+        failure.url = safeUrl(page.url());
+        failure.visibleUi = safeText(await page.locator('body').innerText({ timeout: 5000 }), 14000);
+        const summary = JSON.stringify({ failure,
+            pageErrors: diagnostics.pageErrors.filter(record => record.section === section).slice(-10),
+            console: diagnostics.console.filter(record => record.section === section).slice(-20),
+            requestFailures: diagnostics.requestFailures.filter(record => record.section === section).slice(-15),
+            httpErrors: diagnostics.httpErrors.filter(record => record.section === section).slice(-15),
+        }, null, 2);
+        console.error(summary.slice(0, 30000));
         const html = await page.evaluate(() => {
             const clone = document.documentElement.cloneNode(true);
             clone.querySelectorAll('script,style').forEach(element => element.remove());
