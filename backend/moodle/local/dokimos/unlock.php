@@ -11,11 +11,6 @@ $context = \local_dokimos\policy::require_review_user($quizid, (int)$session->us
 if (!\local_dokimos\sessions::can_unlock_quiz($quizid)) {
     throw new moodle_exception('unlockui_creatoronly', 'local_dokimos');
 }
-$PAGE->set_context($context);
-$PAGE->set_url('/local/dokimos/unlock.php', ['sessionid' => $sessionid]);
-$PAGE->set_title(get_string('unlockui_title', 'local_dokimos'));
-$PAGE->set_heading(get_string('unlockui_title', 'local_dokimos'));
-$PAGE->set_cacheable(false);
 header('Cache-Control: no-store, private, max-age=0');
 header('Pragma: no-cache');
 header('Referrer-Policy: no-referrer');
@@ -43,6 +38,14 @@ if (data_submitted()) {
 }
 
 $participant = \core_user::get_user((int)$session->userid, '*', MUST_EXIST);
+// Context validation inside the helper resets PAGE state. Finish authorization before
+// page setup/output, then render the stored decision without re-entering that helper.
+$canissue = \local_dokimos\sessions::can_issue_unlock($sessionid);
+$PAGE->set_context($context);
+$PAGE->set_url('/local/dokimos/unlock.php', ['sessionid' => $sessionid]);
+$PAGE->set_title(get_string('unlockui_title', 'local_dokimos'));
+$PAGE->set_heading(get_string('unlockui_title', 'local_dokimos'));
+$PAGE->set_cacheable(false);
 echo $OUTPUT->header();
 echo html_writer::link(new moodle_url('/local/dokimos/review.php', ['quizid' => $quizid]),
     get_string('unlockui_back', 'local_dokimos'), ['class' => 'btn btn-secondary mb-3']);
@@ -59,7 +62,7 @@ if ($issued !== null) {
     echo html_writer::tag('p', get_string('unlockui_expires', 'local_dokimos', userdate($issued['expires'])));
     echo html_writer::tag('p', get_string('unlockui_codehelp', 'local_dokimos'));
 }
-if (\local_dokimos\sessions::can_issue_unlock($sessionid)) {
+if ($canissue) {
     echo html_writer::start_tag('form', ['method' => 'post', 'action' => $PAGE->url->out(false),
         'autocomplete' => 'off', 'class' => 'mb-4']);
     foreach (['sessionid' => $sessionid, 'sesskey' => sesskey(), 'action' => 'issue'] as $name => $value) {
