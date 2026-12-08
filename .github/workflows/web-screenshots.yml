@@ -1,0 +1,66 @@
+name: Dokimos web screenshots
+
+on:
+  push:
+    branches: ['screenshots/web-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      POSTGRES_PASSWORD: Screenshot-${{ github.run_id }}-${{ github.run_attempt }}
+      DOKIMOS_WWWROOT: http://localhost:8080
+      DOKIMOS_ALLOW_HTTP: '1'
+      DOKIMOS_ADMIN_USER: screenshotadmin
+      DOKIMOS_ADMIN_PASSWORD: Screenshot-${{ github.run_id }}-${{ github.run_attempt }}-Aa!
+      DOKIMOS_ADMIN_EMAIL: demo-admin@example.invalid
+      SCREENSHOT_PASSWORD: Demo-${{ github.run_id }}-${{ github.run_attempt }}-Aa!
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+      - name: Start a disposable browser and Moodle demonstration site
+        run: make run
+      - name: Create sample examination content and accounts
+        run: |
+          docker compose cp scripts/dokimos/screenshot-seed.php moodle:/tmp/dokimos-screenshot-seed.php
+          docker compose exec -T --user www-data -e DOKIMOS_SCREENSHOT_DEMO=1 -e SCREENSHOT_PASSWORD moodle php /tmp/dokimos-screenshot-seed.php > /tmp/dokimos-screenshot-fixture.json
+          chmod 600 /tmp/dokimos-screenshot-fixture.json
+      - name: Install the isolated screenshot driver
+        run: npm install --prefix /tmp/dokimos-browser-check --no-audit --no-fund --no-package-lock playwright@1.56.1
+      - name: Capture the student and teacher web interfaces
+        env:
+          DOKIMOS_SCREENSHOT_FIXTURE: /tmp/dokimos-screenshot-fixture.json
+          NODE_PATH: /tmp/dokimos-browser-check/node_modules
+        run: node scripts/dokimos/capture-web.mjs
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          mkdir -p dist/screenshot-diagnostics
+          docker compose --profile browser logs --no-color > dist/screenshot-diagnostics/containers.log 2>&1 || true
+          docker compose --profile browser ps > dist/screenshot-diagnostics/status.txt 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Dokimos-Web-Screenshots
+          path: dist/web-screenshots
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: Dokimos-Screenshot-Diagnostics
+          path: dist/screenshot-diagnostics
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Stop the disposable demonstration site
+        if: always()
+        run: docker compose --profile browser down --volumes --remove-orphans
