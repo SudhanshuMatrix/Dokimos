@@ -176,15 +176,18 @@ async function studentFlow() {
     await capture(studentPage, '07-device-verification.png',
         'Device verification for the camera-optional sample examination', 'student');
     await preflight.getByRole('button', { name: 'Continue to examination', exact: true }).click();
-    const start = studentPage.locator('addon-mod-quiz-index:visible').getByRole('button', {
+    // The collapsible footer moves its buttons out of the quiz component and into ion-content.
+    const start = studentPage.getByRole('button', {
         name: /^(Attempt quiz now|Start attempt|Continue your attempt)$/,
     });
     await start.waitFor({ state: 'visible', timeout: 60000 });
     await start.click();
     // Moodle's real time-limit access rule asks for confirmation before creating the attempt.
-    const timeLimit = studentPage.locator('page-addon-mod-quiz-preflight-modal:visible');
-    await timeLimit.locator('ion-button[type="submit"]').waitFor({ state: 'visible', timeout: 30000 });
-    await timeLimit.locator('ion-button[type="submit"]').click();
+    const timeLimit = studentPage.locator(
+        'ion-modal:visible page-addon-mod-quiz-preflight-modal ion-button[type="submit"]:visible',
+    );
+    await timeLimit.waitFor({ state: 'visible', timeout: 30000 });
+    await timeLimit.click();
     const player = studentPage.locator('page-addon-mod-quiz-player:visible');
     await player.locator('form[name="addon-mod_quiz-player-form"] core-question')
         .first().waitFor({ state: 'visible', timeout: 60000 });

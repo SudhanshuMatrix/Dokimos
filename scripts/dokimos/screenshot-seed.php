@@ -253,7 +253,7 @@ try {
         // Database diagnostics can include parameter arrays: keep column names and NULLs,
         // while excluding any secret/hash accidentally present in those parameters.
         $text = preg_replace('/\\$2[aby]\\$[0-9]{2}\\$[A-Za-z0-9.\\/]{53}/', '[password hash redacted]', $text);
-        $text = preg_replace('/\\$argon2(?:id|i|d)\\$[^\\s,\\x27\\x22)]+/', '[password hash redacted]', $text);
+        $text = preg_replace('/\\$argon2(?:id|i|d)\\$[^\\s\\x27\\x22)]+/', '[password hash redacted]', $text);
         $text = preg_replace('/\\b[a-f0-9]{64}\\b/i', '[secret hash redacted]', $text);
         $text = preg_replace('/((?:password|wstoken|sesskey|tokenhash|devicehash)[\\x27\\x22]?\\s*(?:=>|=|:)\\s*)[\\x27\\x22][^\\r\\n]*?[\\x27\\x22]/i', '$1[redacted]', $text);
         return preg_replace('/[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]/', '', $text);
