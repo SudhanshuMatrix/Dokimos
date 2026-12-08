@@ -106,6 +106,26 @@ DOKIMOS_WWWROOT=http://localhost:8080
 
 If the Moodle port changes, update `DOKIMOS_WWWROOT` to match. Keep the same public Moodle URL after installation; follow Moodle's URL-migration procedure if moving an existing site. Localhost HTTP is allowed for development. Public institutions require trusted HTTPS, and both the browser app and Moodle must be served over HTTPS to avoid mixed-content requests.
 
+The backend proxy explicitly permits browser institution discovery from
+`http://localhost:8100` and `http://127.0.0.1:8100`. If you change
+`DOKIMOS_APP_PORT` or deploy the app at a public HTTPS address, add that exact app
+origin (scheme, hostname and port, without a path or trailing slash) to the
+`$dokimos_browser_origin` map in [backend/docker/nginx.conf](../backend/docker/nginx.conf),
+then restart the web proxy with `docker compose restart web`. For example, an app
+served at `https://exams.example.org` needs this entry inside the map:
+
+```nginx
+"https://exams.example.org" $http_origin;
+```
+
+This permission applies only to Moodle's public mobile-configuration endpoint,
+`/lib/ajax/service-nologin.php`. It allows POST/OPTIONS and the Content-Type
+header, sends `Vary: Origin`, and does not enable cross-origin cookies. Keep an
+explicit origin list; do not replace it with a wildcard. The browser app needs
+this discovery response before it can show the institution's login form.
+`node scripts/dokimos/verify-docker-web.mjs` checks permitted/denied preflights and
+an actual `tool_mobile_get_public_config` response against the running stack.
+
 Both web ports bind to loopback by default; PostgreSQL has no published host port. For a host Caddy proxy that preserves the public Host header and terminates HTTPS, use `DOKIMOS_ALLOW_HTTP=0`, `DOKIMOS_SSL_PROXY=1` and `DOKIMOS_REVERSE_PROXY=0`. Moodle's `reverseproxy` flag is for a proxy that sends a different internal Host. Configure trusted proxy IP handling and review rate limits before allowing a class to log in. See [production deployment](../backend/DEPLOYMENT.md#production-https-and-proxy-configuration).
 
 For a camera-monitored browser quiz, turn off **Require screenshot-blocking secure

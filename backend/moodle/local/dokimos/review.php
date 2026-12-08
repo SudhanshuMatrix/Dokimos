@@ -9,11 +9,6 @@ $cm = get_coursemodule_from_instance('quiz', $quizid, 0, false, MUST_EXIST);
 require_login($cm->course, false, $cm);
 $context = \local_dokimos\policy::context($quizid, 'local/dokimos:review');
 require_capability('mod/quiz:viewreports', $context);
-$PAGE->set_context($context);
-$PAGE->set_url('/local/dokimos/review.php', ['quizid' => $quizid]);
-$PAGE->set_title(get_string('reviewtitle', 'local_dokimos'));
-$PAGE->set_heading(get_string('reviewtitle', 'local_dokimos'));
-$PAGE->set_cacheable(false);
 
 if (data_submitted()) {
     require_sesskey();
@@ -27,6 +22,19 @@ if (data_submitted()) {
 }
 $result = \local_dokimos\reviews::get($quizid, $page, 50);
 $livesessions = \local_dokimos\reviews::live_sessions($quizid, $sessionpage);
+// The authorization helper validates context and can reset Moodle PAGE state.
+// Resolve every row's eligibility before final page setup and rendering.
+$unlockable = [];
+foreach ($livesessions as $session) {
+    if (!empty($session['locked'])) {
+        $unlockable[(int)$session['id']] = \local_dokimos\sessions::can_issue_unlock((int)$session['id']);
+    }
+}
+$PAGE->set_context($context);
+$PAGE->set_url('/local/dokimos/review.php', ['quizid' => $quizid]);
+$PAGE->set_title(get_string('reviewtitle', 'local_dokimos'));
+$PAGE->set_heading(get_string('reviewtitle', 'local_dokimos'));
+$PAGE->set_cacheable(false);
 echo $OUTPUT->header();
 echo $OUTPUT->notification(get_string('advisory', 'local_dokimos'), \core\output\notification::NOTIFY_INFO);
 echo html_writer::tag('p', 'Sessions: ' . $result['summary']['sessions'] . ' · In progress: ' . $result['summary']['active'] .
@@ -49,7 +57,7 @@ foreach ($livesessions as $session) {
         $lockstatus .= '<br>' . get_string('unlockui_reason_' . $session['lockreason'], 'local_dokimos');
     }
     $recovery = $locked ? get_string('unlockui_creatoronly', 'local_dokimos') : '';
-    if ($locked && \local_dokimos\sessions::can_issue_unlock($session['id'])) {
+    if ($locked && !empty($unlockable[(int)$session['id']])) {
         $recovery = html_writer::link(new moodle_url('/local/dokimos/unlock.php', ['sessionid' => $session['id']]),
             get_string('unlockui_open', 'local_dokimos'), ['class' => 'btn btn-secondary']);
     }

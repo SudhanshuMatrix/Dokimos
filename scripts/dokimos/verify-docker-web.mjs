@@ -40,6 +40,59 @@ const health = await (await response(moodle, '/local/dokimos/health.php')).json(
 assert.equal(health.status, 'ok');
 assert.equal(health.service, 'dokimos');
 
+// Institution discovery uses Moodle's public AJAX endpoint before credentials exist.
+// Its CORS policy is independent of Moodle's token endpoint and permits no cookies.
+const publicConfigPath = '/lib/ajax/service-nologin.php?info=tool_mobile_get_public_config&lang=en';
+const appOrigin = new URL(app).origin;
+const allowedOrigins = new Set(['http://localhost:8100', 'http://127.0.0.1:8100', appOrigin]);
+for (const origin of allowedOrigins) {
+    const preflight = await fetch(new URL(publicConfigPath, moodle), {
+        signal: AbortSignal.timeout(30000),
+        method: 'OPTIONS',
+        headers: {
+            Origin: origin,
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type',
+        },
+    });
+    assert.equal(preflight.status, 204, 'Public AJAX preflight must complete without Moodle authentication');
+    assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+    assert.deepEqual(preflight.headers.get('access-control-allow-methods')?.split(',').map(value => value.trim()),
+        ['POST', 'OPTIONS']);
+    assert.equal(preflight.headers.get('access-control-allow-headers')?.toLowerCase(), 'content-type');
+    assert.equal(preflight.headers.get('access-control-allow-credentials'), null);
+    assert.ok(preflight.headers.get('vary')?.toLowerCase().split(',').map(value => value.trim()).includes('origin'));
+    assert.equal(preflight.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(preflight.headers.get('referrer-policy'), 'no-referrer');
+}
+for (const origin of ['http://localhost:8101', 'http://localhost:8100.evil.invalid', 'https://untrusted.invalid']) {
+    const preflight = await fetch(new URL(publicConfigPath, moodle), {
+        signal: AbortSignal.timeout(30000),
+        method: 'OPTIONS',
+        headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), null, `Unexpected origin permission: ${origin}`);
+    assert.equal(preflight.headers.get('access-control-allow-credentials'), null);
+}
+// Exercise both JSON's preflight path and the app interceptor's current form-labelled JSON body.
+for (const contentType of ['application/json', 'application/x-www-form-urlencoded']) {
+    const publicConfig = await response(moodle, publicConfigPath, {
+        method: 'POST',
+        headers: { Origin: appOrigin, 'Content-Type': contentType },
+        body: JSON.stringify([{ index: 0, methodname: 'tool_mobile_get_public_config', args: {} }]),
+    });
+    assert.equal(publicConfig.headers.get('access-control-allow-origin'), appOrigin);
+    assert.equal(publicConfig.headers.get('access-control-allow-credentials'), null);
+    assert.equal(publicConfig.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(publicConfig.headers.get('referrer-policy'), 'no-referrer');
+    const config = await publicConfig.json();
+    assert.equal(config.length, 1);
+    assert.equal(config[0].error, false, 'Public config must be a genuine successful Moodle AJAX response');
+    assert.equal(new URL(config[0].data.wwwroot).origin, new URL(moodle).origin);
+    assert.equal(Number(config[0].data.enablemobilewebservice), 1);
+}
+
 // A deliberately invalid user exercises the real browser-facing token endpoint
 // and its CORS header without exposing administrator credentials in a test log.
 const token = await fetch(new URL('/login/token.php', moodle), {
@@ -53,4 +106,4 @@ assert.ok(['*', new URL(app).origin].includes(token.headers.get('access-control-
     'Moodle must permit browser web-service requests');
 assert.equal((await token.json()).errorcode, 'invalidlogin');
 
-console.log('Docker HTTP checks passed: browser configuration, routes, WASM, logo, Moodle health and token CORS.');
+console.log('Docker HTTP checks passed: browser configuration, routes, WASM, logo, Moodle health, public-config CORS (allowed/denied preflights and real POSTs) and token CORS.');
