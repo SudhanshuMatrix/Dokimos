@@ -13,7 +13,9 @@ const fixtureFile = process.env.DOKIMOS_SCREENSHOT_FIXTURE || '/tmp/dokimos-scre
 const app = process.env.DOKIMOS_TEST_APP_URL || 'http://localhost:8100';
 const desktop = { width: 1440, height: 1000 };
 const mobile = { width: 412, height: 915 };
-const fixture = JSON.parse(await readFile(fixtureFile, 'utf8'));
+let fixture;
+try { fixture = JSON.parse(await readFile(fixtureFile, 'utf8')); }
+catch { throw new Error('The private screenshot fixture is missing or invalid.'); }
 assert.ok(fixture.moodleUrl && fixture.student?.username && fixture.student?.password &&
     fixture.teacher?.username && fixture.teacher?.password && fixture.quizName,
 'The private screenshot fixture must contain the synthetic student/teacher accounts and quiz name');
@@ -64,7 +66,16 @@ async function settle(page) {
     await page.evaluate(async () => {
         await document.fonts.ready;
         await Promise.all([...document.images].filter(image => image.getClientRects().length && !image.complete).map(image =>
-            new Promise(resolve => { image.onload = image.onerror = resolve; setTimeout(resolve, 3000); })));
+            new Promise(resolve => {
+                const done = () => {
+                    image.removeEventListener('load', done);
+                    image.removeEventListener('error', done);
+                    resolve();
+                };
+                image.addEventListener('load', done, { once: true });
+                image.addEventListener('error', done, { once: true });
+                setTimeout(done, 3000);
+            })));
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
 }

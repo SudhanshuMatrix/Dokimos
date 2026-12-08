@@ -61,10 +61,9 @@ function screenshot_quiz(stdClass $course, string $name, int $opens, int $closes
         'reviewattempt' => 0x11110, 'reviewcorrectness' => 0x11110, 'reviewmarks' => 0x11110,
         'reviewspecificfeedback' => 0x11110, 'reviewgeneralfeedback' => 0x11110,
         'reviewrightanswer' => 0x11110, 'reviewoverallfeedback' => 0x11110,
-        'password' => '', 'subnet' => '', 'browsersecurity' => '-', 'delay1' => 0, 'delay2' => 0,
+        'quizpassword' => '', 'subnet' => '', 'browsersecurity' => '-', 'delay1' => 0, 'delay2' => 0,
         'showuserpicture' => 0, 'showblocks' => 0, 'canredoquestions' => 0,
         'completionattemptsexhausted' => 0, 'completionminattempts' => 0, 'allowofflineattempts' => 0,
-        'feedbacktext' => [], 'feedbackboundaries' => [],
     ]);
     $info = add_moduleinfo($data, $course);
     $quiz = $DB->get_record('quiz', ['id' => $info->instance], '*', MUST_EXIST);
@@ -248,10 +247,22 @@ try {
     screenshot_json($result);
 } catch (Throwable $error) {
     while (ob_get_level() > $bufferlevel) { ob_end_clean(); }
-    $message = $error->getMessage();
     $password = (string)getenv('SCREENSHOT_PASSWORD');
-    if ($password !== '') { $message = str_replace($password, '[redacted]', $message); }
-    $message = preg_replace('/[\r\n]+/', ' ', $message);
+    $sanitize = static function(string $text) use ($password): string {
+        if ($password !== '') { $text = str_replace($password, '[redacted]', $text); }
+        // Database diagnostics can include parameter arrays: keep column names and NULLs,
+        // while excluding any secret/hash accidentally present in those parameters.
+        $text = preg_replace('/\\$2[aby]\\$[0-9]{2}\\$[A-Za-z0-9.\\/]{53}/', '[password hash redacted]', $text);
+        $text = preg_replace('/\\$argon2(?:id|i|d)\\$[^\\s,\\x27\\x22)]+/', '[password hash redacted]', $text);
+        $text = preg_replace('/\\b[a-f0-9]{64}\\b/i', '[secret hash redacted]', $text);
+        $text = preg_replace('/((?:password|wstoken|sesskey|tokenhash|devicehash)[\\x27\\x22]?\\s*(?:=>|=|:)\\s*)[\\x27\\x22][^\\r\\n]*?[\\x27\\x22]/i', '$1[redacted]', $text);
+        return preg_replace('/[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]/', '', $text);
+    };
+    $message = preg_replace('/[\\r\\n]+/', ' ', $sanitize($error->getMessage()));
     fwrite(STDERR, 'Screenshot fixture failed (' . get_class($error) . '): ' . substr($message, 0, 500) . "\n");
+    $debug = isset($error->debuginfo) ? (string)$error->debuginfo : '';
+    if ($debug !== '') {
+        fwrite(STDERR, "Fixture debug (bounded/redacted):\n" . substr($sanitize($debug), 0, 3000) . "\n");
+    }
     exit(1);
 }
